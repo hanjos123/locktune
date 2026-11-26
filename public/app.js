@@ -515,6 +515,30 @@ function playDirectTrack(index, startTime = 0) {
       currentAudio.currentTime = startTime;
     }
     currentAudio.volume = userVol;
+
+    // 3s Watchdog: nếu stream server chưa phát trong 3s, tự đổi sang link Piped trực tiếp trên client
+    const targetTrackId = track.id;
+    const watchdog = setTimeout(async () => {
+      if (currentAudio.readyState < 2 && currentAudio.src.includes('/api/stream') && currentIndex === index) {
+        console.warn('[WATCHDOG] Luồng phát server chậm (>3s), tự kích hoạt luồng Piped trực tiếp...');
+        const directCdnUrl = await getDirectAudioStream(targetTrackId);
+        if (directCdnUrl && currentIndex === index) {
+          currentAudio.src = directCdnUrl;
+          if (startTime > 0) currentAudio.currentTime = startTime;
+          currentAudio.volume = userVol;
+          currentAudio.play().catch(e => console.warn('Watchdog direct play error:', e));
+        }
+      }
+    }, 3000);
+
+    const onAudioStarted = () => {
+      clearTimeout(watchdog);
+      currentAudio.removeEventListener('playing', onAudioStarted);
+      currentAudio.removeEventListener('timeupdate', onAudioStarted);
+    };
+    currentAudio.addEventListener('playing', onAudioStarted, { once: true });
+    currentAudio.addEventListener('timeupdate', onAudioStarted, { once: true });
+
     currentAudio.play().catch(async (err) => {
       console.log('Audio stream failed or prevented, checking Piped fallback:', err);
       const directCdnUrl = await getDirectAudioStream(track.id);

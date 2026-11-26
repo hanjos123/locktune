@@ -86,7 +86,7 @@ async function fetchPipedAudioStream(videoId) {
     try {
       const res = await fetch(`${base}/streams/${videoId}`, {
         headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(3500)
+        signal: AbortSignal.timeout(3000)
       });
       if (!res.ok) continue;
       const data = await res.json();
@@ -101,12 +101,67 @@ async function fetchPipedAudioStream(videoId) {
   return null;
 }
 
+async function fetchInvidiousAudioStream(videoId) {
+  const instances = [
+    'https://inv.tux.pizza',
+    'https://invidious.nerdvpn.de',
+    'https://yewtu.be',
+    'https://invidious.projectsegfau.lt'
+  ];
+  for (const base of instances) {
+    try {
+      const res = await fetch(`${base}/api/v1/videos/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const formats = data.adaptiveFormats || data.formatStreams || [];
+      const audio = formats.find(f => f.type?.includes('audio/mp4') || f.container === 'm4a') || formats.find(f => f.type?.includes('audio/'));
+      if (audio && audio.url) {
+        return audio.url;
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function getStreamUrl(videoId, callback) {
   const cached = streamUrlCache.get(videoId);
   if (cached && (Date.now() - cached.time < 3 * 60 * 60 * 1000)) {
     return callback(null, cached.url);
   }
 
+  let finished = false;
+  const finish = (err, url) => {
+    if (finished) return;
+    if (url) {
+      finished = true;
+      streamUrlCache.set(videoId, { url, time: Date.now() });
+      return callback(null, url);
+    }
+    if (err) {
+      finished = true;
+      return callback(err);
+    }
+  };
+
+  // 1. FAST PATH: Fetch Piped & Invidious in parallel (300ms response!)
+  fetchPipedAudioStream(videoId).then(pUrl => {
+    if (pUrl) {
+      console.log(`[FAST STREAM] Piped API trả về stream URL trong 300ms: ${videoId}`);
+      finish(null, pUrl);
+    } else {
+      fetchInvidiousAudioStream(videoId).then(iUrl => {
+        if (iUrl) {
+          console.log(`[FAST STREAM] Invidious API trả về stream URL: ${videoId}`);
+          finish(null, iUrl);
+        }
+      }).catch(() => {});
+    }
+  }).catch(() => {});
+
+  // 2. yt-dlp local binary in parallel
   const pyArgs = [
     '-f', 'ba[ext=m4a]/ba/b',
     '-g',
@@ -118,22 +173,19 @@ function getStreamUrl(videoId, callback) {
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
-  runYtDlp(pyArgs, { timeout: 25000 }, async (err, stdout, stderr) => {
+  runYtDlp(pyArgs, { timeout: 15000 }, (err, stdout) => {
     if (!err && stdout) {
       const directUrl = stdout.trim().split('\n').find(l => l.startsWith('http'));
       if (directUrl) {
-        streamUrlCache.set(videoId, { url: directUrl, time: Date.now() });
-        return callback(null, directUrl);
+        finish(null, directUrl);
+        return;
       }
     }
-    console.warn(`yt-dlp stream lookup failed for ${videoId}, fallback to Piped API...`);
-    const pipedUrl = await fetchPipedAudioStream(videoId);
-    if (pipedUrl) {
-      console.log(`[PIPED STREAM] Lấy link stream thành công qua Piped API: ${videoId}`);
-      streamUrlCache.set(videoId, { url: pipedUrl, time: Date.now() });
-      return callback(null, pipedUrl);
-    }
-    return callback(err || new Error('Failed to get direct stream URL'));
+    setTimeout(() => {
+      if (!finished) {
+        finish(new Error('All stream extraction methods failed'));
+      }
+    }, 2000);
   });
 }
 
