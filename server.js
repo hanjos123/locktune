@@ -86,11 +86,13 @@ function getStreamUrl(videoId, callback) {
     '-g',
     '--no-playlist',
     '--no-warnings',
-    '--extractor-args', 'youtube:player_client=android,web',
+    '--force-ipv4',
+    '--no-check-certificates',
+    '--extractor-args', 'youtube:player_client=android',
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
-  runYtDlp(pyArgs, { timeout: 15000 }, (err, stdout, stderr) => {
+  runYtDlp(pyArgs, { timeout: 30000 }, (err, stdout, stderr) => {
     if (err || !stdout) {
       return callback(err || new Error('Failed to get direct stream URL'));
     }
@@ -119,7 +121,9 @@ function fallbackStreamSpawn(videoId, req, res) {
     '-f', 'ba[ext=m4a]/ba/b',
     '--no-playlist',
     '--no-warnings',
-    '--extractor-args', 'youtube:player_client=android,web',
+    '--force-ipv4',
+    '--no-check-certificates',
+    '--extractor-args', 'youtube:player_client=android',
     '-o', '-',
     videoUrl
   ];
@@ -615,11 +619,13 @@ const server = http.createServer((req, res) => {
       '--yes-playlist',
       '-J',
       '--no-warnings',
-      '--extractor-args', 'youtube:player_client=android,web',
+      '--force-ipv4',
+      '--no-check-certificates',
+      '--extractor-args', 'youtube:player_client=android',
       playlistUrl
     ];
 
-    runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
       if (err) {
         console.warn('yt-dlp playlist error, attempting direct web scraper fallback:', stderr || err.message);
         fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {
