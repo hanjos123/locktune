@@ -75,6 +75,32 @@ function spawnYtDlp(args, options) {
   return spawn(cmd, ['-m', 'yt_dlp', ...allArgs], options);
 }
 
+async function fetchPipedAudioStream(videoId) {
+  const instances = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.privacy.com.de',
+    'https://pipedapi.leptons.xyz',
+    'https://pipedapi.moomoo.me'
+  ];
+  for (const base of instances) {
+    try {
+      const res = await fetch(`${base}/streams/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(3500)
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data.audioStreams) && data.audioStreams.length > 0) {
+        const audio = data.audioStreams.find(s => s.format === 'M4A' || s.mimeType?.includes('audio/mp4')) || data.audioStreams[0];
+        if (audio && audio.url) {
+          return audio.url;
+        }
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function getStreamUrl(videoId, callback) {
   const cached = streamUrlCache.get(videoId);
   if (cached && (Date.now() - cached.time < 3 * 60 * 60 * 1000)) {
@@ -92,30 +118,28 @@ function getStreamUrl(videoId, callback) {
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
-  runYtDlp(pyArgs, { timeout: 30000 }, (err, stdout, stderr) => {
-    if (err || !stdout) {
-      return callback(err || new Error('Failed to get direct stream URL'));
+  runYtDlp(pyArgs, { timeout: 25000 }, async (err, stdout, stderr) => {
+    if (!err && stdout) {
+      const directUrl = stdout.trim().split('\n').find(l => l.startsWith('http'));
+      if (directUrl) {
+        streamUrlCache.set(videoId, { url: directUrl, time: Date.now() });
+        return callback(null, directUrl);
+      }
     }
-    const directUrl = stdout.trim().split('\n').find(l => l.startsWith('http'));
-    if (directUrl) {
-      streamUrlCache.set(videoId, { url: directUrl, time: Date.now() });
-      callback(null, directUrl);
-    } else {
-      callback(new Error('Invalid direct stream URL: ' + stdout));
+    console.warn(`yt-dlp stream lookup failed for ${videoId}, fallback to Piped API...`);
+    const pipedUrl = await fetchPipedAudioStream(videoId);
+    if (pipedUrl) {
+      console.log(`[PIPED STREAM] Lấy link stream thành công qua Piped API: ${videoId}`);
+      streamUrlCache.set(videoId, { url: pipedUrl, time: Date.now() });
+      return callback(null, pipedUrl);
     }
+    return callback(err || new Error('Failed to get direct stream URL'));
   });
 }
 
 function fallbackStreamSpawn(videoId, req, res) {
   const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
   console.log(`[FALLBACK STREAM] Chạy yt-dlp stdout: ${videoId}`);
-
-  res.writeHead(200, {
-    'Content-Type': 'audio/mp4',
-    'Transfer-Encoding': 'chunked',
-    'Accept-Ranges': 'none',
-    'Cache-Control': 'no-cache'
-  });
 
   const pyArgs = [
     '-f', 'ba[ext=m4a]/ba/b',
@@ -128,10 +152,42 @@ function fallbackStreamSpawn(videoId, req, res) {
     videoUrl
   ];
 
-  const ytProcess = spawnYtDlp(pyArgs);
+  let ytProcess;
+  try {
+    ytProcess = spawnYtDlp(pyArgs);
+  } catch (err) {
+    console.warn(`[FALLBACK STREAM] spawn error:`, err);
+    fetchPipedAudioStream(videoId).then(pUrl => {
+      if (pUrl && !res.headersSent) {
+        res.writeHead(302, { 'Location': pUrl });
+        res.end();
+      }
+    });
+    return;
+  }
+
+  res.writeHead(200, {
+    'Content-Type': 'audio/mp4',
+    'Transfer-Encoding': 'chunked',
+    'Accept-Ranges': 'none',
+    'Cache-Control': 'no-cache'
+  });
+
   ytProcess.stdout.pipe(res);
 
-  ytProcess.on('error', (err) => {
+  ytProcess.on('error', async (err) => {
+    console.warn(`[FALLBACK STREAM] yt-dlp error:`, err.message);
+    if (!res.headersSent) {
+      const pipedUrl = await fetchPipedAudioStream(videoId);
+      if (pipedUrl) {
+        res.writeHead(302, { 'Location': pipedUrl });
+        res.end();
+        return;
+      }
+      res.writeHead(500, { 'Content-Type': 'text/plain' });
+      res.end('Streaming error');
+    }
+  });
     if (!res.headersSent) {
       res.writeHead(500, { 'Content-Type': 'text/plain' });
       res.end('Streaming error');
