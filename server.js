@@ -188,11 +188,6 @@ function fallbackStreamSpawn(videoId, req, res) {
       res.end('Streaming error');
     }
   });
-    if (!res.headersSent) {
-      res.writeHead(500, { 'Content-Type': 'text/plain' });
-      res.end('Streaming error');
-    }
-  });
 
   req.on('close', () => {
     if (!ytProcess.killed) ytProcess.kill('SIGTERM');
