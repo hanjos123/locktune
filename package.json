@@ -4,7 +4,8 @@
   "description": "Modern ad-free YouTube playlist & music player with lock-screen playback, audio crossfade, synced lyrics, and iOS glassmorphic UI.",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "postinstall": "pip install yt-dlp || pip3 install yt-dlp || python3 -m pip install yt-dlp || true"
   },
   "keywords": [
     "music-player",

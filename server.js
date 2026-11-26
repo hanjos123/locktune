@@ -352,6 +352,13 @@ function getLocalIpAddresses() {
 }
 
 function fetchPlaylistViaScrape(targetUrl, listId, callback) {
+  let called = false;
+  const safeCallback = (err, result) => {
+    if (called) return;
+    called = true;
+    callback(err, result);
+  };
+
   const req = https.get(targetUrl, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -360,7 +367,7 @@ function fetchPlaylistViaScrape(targetUrl, listId, callback) {
     }
   }, (res) => {
     if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-      return fetchPlaylistViaScrape(res.headers.location, listId, callback);
+      return fetchPlaylistViaScrape(res.headers.location, listId, safeCallback);
     }
     let html = '';
     res.on('data', chunk => { html += chunk; });
@@ -368,7 +375,7 @@ function fetchPlaylistViaScrape(targetUrl, listId, callback) {
       try {
         const match = html.match(/var ytInitialData = ({.*?});<\/script>/s) || html.match(/ytInitialData\s*=\s*({.+?});/);
         if (!match) {
-          return callback(new Error('ytInitialData not found'));
+          return safeCallback(new Error('ytInitialData not found'));
         }
         const data = JSON.parse(match[1]);
         const entries = [];
@@ -413,21 +420,21 @@ function fetchPlaylistViaScrape(targetUrl, listId, callback) {
         }
 
         if (entries.length === 0) {
-          return callback(new Error('No entries extracted'));
+          return safeCallback(new Error('No entries extracted'));
         }
 
         const title = data?.metadata?.playlistMetadataRenderer?.title || 'YouTube Mix';
-        callback(null, { title, entries });
+        safeCallback(null, { title, entries });
       } catch (err) {
-        callback(err);
+        safeCallback(err);
       }
     });
   });
 
-  req.on('error', err => callback(err));
-  req.setTimeout(8000, () => {
+  req.on('error', err => safeCallback(err));
+  req.setTimeout(10000, () => {
     req.destroy();
-    callback(new Error('Scrape timeout'));
+    safeCallback(new Error('Scrape timeout'));
   });
 }
 
@@ -492,6 +499,7 @@ const server = http.createServer((req, res) => {
       if (err) {
         console.warn('yt-dlp playlist error, attempting direct web scraper fallback:', stderr || err.message);
         fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {
+          if (res.headersSent) return;
           if (scrapeErr || !scrapeResult || !scrapeResult.entries || scrapeResult.entries.length === 0) {
             console.error('All playlist resolution methods failed:', scrapeErr || 'No entries');
             res.writeHead(500, { 'Content-Type': 'application/json' });
