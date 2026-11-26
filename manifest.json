@@ -1,0 +1,21 @@
+{
+  "name": "LockTune Web Player",
+  "short_name": "LockTune",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#2D3657",
+  "theme_color": "#2D3657",
+  "description": "YouTube Playlist Music Web Player with Background Lockscreen Playback",
+  "icons": [
+    {
+      "src": "logo.png",
+      "sizes": "256x256",
+      "type": "image/png"
+    },
+    {
+      "src": "favicon.png",
+      "sizes": "64x64",
+      "type": "image/png"
+    }
+  ]
+}

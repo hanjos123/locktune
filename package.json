@@ -1,0 +1,27 @@
+{
+  "name": "locktune-web",
+  "version": "1.0.0",
+  "description": "Modern ad-free YouTube playlist & music player with lock-screen playback, audio crossfade, synced lyrics, and iOS glassmorphic UI.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "keywords": [
+    "music-player",
+    "youtube-playlist",
+    "audio-stream",
+    "crossfade",
+    "lyrics-sync",
+    "mediasession-api",
+    "glassmorphism",
+    "ios-design",
+    "dark-mode"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "zingmp3-api-full": "^1.0.14"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

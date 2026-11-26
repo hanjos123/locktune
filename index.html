@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>LockTune - Trình phát nhạc YouTube Playlist</title>
+  
+  <!-- Apple iOS Web App Meta -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="LockTune">
+  <meta name="theme-color" content="#2D3657">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  
+  <link rel="stylesheet" href="style.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+  <div class="ambient-glow" id="ambientGlow"></div>
+
+  <div class="app-container">
+    <!-- Header -->
+    <header class="app-header">
+      <div class="brand">
+        <img class="brand-logo" src="logo.png" alt="LockTune Logo" width="42" height="42">
+        <h1 class="brand-title">LockTune</h1>
+      </div>
+
+      <div class="header-badges">
+        <button class="btn-cozy-action" id="toggleInputCardBtn" title="Nhập link hoặc đổi Playlist">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span id="toggleInputText">Đổi Playlist</span>
+        </button>
+        <button class="btn-theme-toggle" id="themeToggleBtn" title="Chuyển chế độ Sáng / Tối (Light/Dark Mode)">
+          <svg id="themeMoonIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+          </svg>
+          <svg id="themeSunIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Playlist Input Card (Collapsible when playlist is active) -->
+    <section class="card input-card" id="inputCard">
+      <form id="playlistForm" class="input-form">
+        <div class="input-wrapper">
+          <span class="input-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+            </svg>
+          </span>
+          <input 
+            type="text" 
+            id="playlistUrlInput" 
+            placeholder="Dán link YouTube Playlist hoặc Video (VD: https://www.youtube.com/playlist?list=...)" 
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <button type="button" class="btn-icon-inner" id="pasteBtn" title="Dán từ Clipboard">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="8" y="2" width="8" height="4" rx="1" ry="1"></rect>
+              <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"></path>
+            </svg>
+          </button>
+        </div>
+        <button type="submit" class="btn btn-primary" id="loadBtn">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+          </svg>
+          <span>Tải & Phát Nhạc</span>
+        </button>
+      </form>
+
+      <!-- Quick sample presets -->
+      <div class="presets-row">
+        <span class="presets-label">Gợi ý nhanh:</span>
+        <button class="preset-pill" data-id="PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj">🔥 Pop & Trending Hits</button>
+        <button class="preset-pill" data-id="PLOzDu-MXXL3gX4VZsOqL_sHlK1uM7yPjM">☕ Lofi Chill Coffee</button>
+        <button class="preset-pill" data-id="PL15B1E77BB5708555">✨ Acoustic Guitar Hits</button>
+      </div>
+
+      <!-- Saved History / Favorites -->
+      <div class="saved-row" id="savedRow" style="display: none;">
+        <span class="saved-label">Gần đây:</span>
+        <div class="saved-chips" id="savedChips"></div>
+      </div>
+    </section>
+
+    <!-- Mobile Segmented View Switcher (Visible on Mobile / Hidden on Desktop) -->
+    <div class="mobile-tab-bar" id="mobileTabBar">
+      <button class="mobile-tab-btn active" id="tabNowPlayingBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <polygon points="10 8 16 12 10 16 10 8" fill="currentColor"></polygon>
+        </svg>
+        <span>Đang phát</span>
+      </button>
+      <button class="mobile-tab-btn" id="mobileTabQueueBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="6" x2="21" y2="6"></line>
+          <line x1="8" y1="12" x2="21" y2="12"></line>
+          <line x1="8" y1="18" x2="21" y2="18"></line>
+          <line x1="3" y1="6" x2="3.01" y2="6"></line>
+          <line x1="3" y1="12" x2="3.01" y2="12"></line>
+          <line x1="3" y1="18" x2="3.01" y2="18"></line>
+        </svg>
+        <span>Danh sách (<span id="mobileQueueBadge">0</span>)</span>
+      </button>
+      <button class="mobile-tab-btn" id="mobileTabLyricsBtn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          <line x1="9" y1="10" x2="15" y2="10"></line>
+          <line x1="9" y1="14" x2="13" y2="14"></line>
+        </svg>
+        <span>Lời bài hát</span>
+      </button>
+    </div>
+
+    <!-- Main Player Section (Grid) -->
+    <main class="player-grid">
+      <!-- Left Column: Now Playing Deck -->
+      <section class="card deck-card">
+        <!-- Visual & Art Container -->
+        <div class="artwork-wrapper">
+          <div class="art-frame" id="artFrame">
+            <img id="albumArt" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&q=80" alt="Album Art">
+            
+            <!-- Video Container (Toggled via button) -->
+            <div class="video-overlay" id="videoOverlay">
+              <div id="ytPlayer"></div>
+              <!-- Transparent Click Barrier (Click video để Play/Pause, hoàn toàn không có UI) -->
+              <div class="video-click-barrier" id="videoClickBarrier"></div>
+            </div>
+
+            <!-- Aspect Ratio Toggle Button (16:9 / 1:1) -->
+            <button class="art-ratio-btn" id="artRatioBtn" type="button" title="Đổi tỷ lệ ảnh (16:9 / Vuông 1:1)">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+              </svg>
+              <span id="ratioLabel">16:9</span>
+            </button>
+
+            <!-- Soundwave animation when playing in Art Mode -->
+            <div class="sound-wave-overlay" id="soundWaves">
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+              <span class="wave-bar"></span>
+            </div>
+          </div>
+
+          <!-- Mode Toggle: Art vs Video -->
+          <div class="view-toggle">
+            <button class="toggle-btn active" id="modeArtBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                <polyline points="21 15 16 10 5 21"></polyline>
+              </svg>
+              <span>Nghe Nhạc</span>
+            </button>
+            <button class="toggle-btn" id="modeVideoBtn">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
+                <line x1="7" y1="2" x2="7" y2="22"></line>
+                <line x1="17" y1="2" x2="17" y2="22"></line>
+                <line x1="2" y1="12" x2="22" y2="12"></line>
+              </svg>
+              <span>Xem Video</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Track Info -->
+        <div class="track-meta">
+          <h2 class="track-title" id="trackTitle">Chưa có bài hát nào</h2>
+          <p class="track-artist" id="trackArtist">Hãy dán link YouTube playlist để bắt đầu</p>
+        </div>
+
+        <!-- Scrubber Progress Bar -->
+        <div class="scrubber-section">
+          <div class="progress-bar-container" id="progressBarContainer">
+            <div class="progress-track">
+              <div class="progress-fill" id="progressFill"></div>
+              <div class="progress-thumb" id="progressThumb"></div>
+            </div>
+          </div>
+          <div class="time-row">
+            <span id="currentTime">00:00</span>
+            <span id="totalDuration">00:00</span>
+          </div>
+        </div>
+
+        <!-- Main Controls -->
+        <div class="controls-row">
+          <button class="ctrl-btn" id="shuffleBtn" title="Trộn bài (Shuffle)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="16 3 21 3 21 8"></polyline>
+              <line x1="4" y1="20" x2="21" y2="3"></line>
+              <polyline points="21 16 21 21 16 21"></polyline>
+              <line x1="15" y1="15" x2="21" y2="21"></line>
+              <line x1="4" y1="4" x2="9" y2="9"></line>
+            </svg>
+          </button>
+
+          <button class="ctrl-btn" id="prevBtn" title="Bài trước (Mũi tên Trái / ArrowLeft để tua 5s)">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M11 5a1 1 0 0 0-1.6-.8l-7 5a1 1 0 0 0 0 1.6l7 5A1 1 0 0 0 11 15V9.8l7.4 5.4A1 1 0 0 0 20 14.4V5.6a1 1 0 0 0-1.6-.8L11 10.2V5z"/>
+            </svg>
+          </button>
+
+          <button class="ctrl-btn btn-play-main" id="playBtn" title="Phát / Tạm dừng (Space)">
+            <svg id="playIcon" width="28" height="28" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M7 4.2a1.2 1.2 0 0 1 1.8-1l11.4 7.2a1.2 1.2 0 0 1 0 2.1L8.8 19.8A1.2 1.2 0 0 1 7 18.7V4.2z"/>
+            </svg>
+            <svg id="pauseIcon" width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+              <rect x="6" y="4" width="4" height="16" rx="2"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="2"></rect>
+            </svg>
+          </button>
+
+          <button class="ctrl-btn" id="nextBtn" title="Bài tiếp theo (Mũi tên Phải / ArrowRight để tua 5s)">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M4 5.6v8.8a1 1 0 0 0 1.6.8L13 9.8V15a1 1 0 0 0 1.6.8l7-5a1 1 0 0 0 0-1.6l-7-5A1 1 0 0 0 13 5v5.2L5.6 4.8A1 1 0 0 0 4 5.6z"/>
+            </svg>
+          </button>
+
+          <button class="ctrl-btn" id="repeatBtn" title="Lặp lại (Loop)">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="17 1 21 5 17 9"></polyline>
+              <path d="M3 11V9a4 4 0 0 1 4-4h14"></path>
+              <polyline points="7 23 3 19 7 15"></polyline>
+              <path d="M21 13v2a4 4 0 0 1-4 4H3"></path>
+            </svg>
+          </button>
+        </div>
+
+        <!-- Volume & Extras -->
+        <div class="bottom-tools">
+          <div class="volume-slider-group">
+            <button class="btn-tool" id="muteBtn" title="Tắt / Bật tiếng">
+              <svg id="volHighIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              </svg>
+              <svg id="volMuteIcon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display: none;">
+                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                <line x1="23" y1="9" x2="17" y2="15"></line>
+                <line x1="17" y1="9" x2="23" y2="15"></line>
+              </svg>
+            </button>
+            <input type="range" id="volumeSlider" min="0" max="100" value="100" class="vol-range">
+          </div>
+
+          <div class="extra-actions">
+            <button class="btn-tool" id="crossfadeBtn" type="button" title="Chuyển bài mượt mà (Crossfade: 3s)">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M2 17c3-1 6-7 10-7s7 6 10 7"></path>
+                <path d="M2 7c3 1 6 7 10 7s7-6 10-7" stroke-dasharray="2 2"></path>
+              </svg>
+              <span class="crossfade-pill" id="crossfadeBadge">3s</span>
+            </button>
+            <button class="btn-tool" id="lyricsToggleBtn" title="Lời bài hát (Lyrics)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                <line x1="9" y1="10" x2="15" y2="10"></line>
+                <line x1="9" y1="14" x2="13" y2="14"></line>
+              </svg>
+            </button>
+            <button class="btn-tool" id="saveCurrentPlaylistBtn" title="Lưu playlist này">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"></path>
+              </svg>
+            </button>
+            <button class="btn-tool" id="shareBtn" title="Sao chép link">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="18" cy="5" r="3"></circle>
+                <circle cx="6" cy="12" r="3"></circle>
+                <circle cx="18" cy="19" r="3"></circle>
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line>
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: iOS Segmented Tabs (Danh sách phát & Lời bài hát) -->
+      <section class="card queue-card" id="rightTabsCard">
+        <div class="panel-tab-header">
+          <div class="panel-segmented-ctrl">
+            <button class="panel-tab-btn active" id="tabQueueBtn" data-target="panelQueue">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                <line x1="3" y1="18" x2="3.01" y2="18"></line>
+              </svg>
+              <span>Danh sách phát</span>
+              <span class="tab-badge" id="queueCountBadge">0</span>
+            </button>
+            <button class="panel-tab-btn" id="tabLyricsBtn" data-target="panelLyrics">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                <line x1="9" y1="10" x2="15" y2="10"></line>
+                <line x1="9" y1="14" x2="13" y2="14"></line>
+              </svg>
+              <span>Lời bài hát</span>
+              <span class="tab-badge-dot" id="lyricsStatusDot"></span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab 1: Queue Panel (Default) -->
+        <div class="panel-content active" id="panelQueue">
+          <div class="queue-list" id="queueList">
+            <div class="queue-empty">
+              <div class="empty-icon">
+                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                  <line x1="8" y1="6" x2="21" y2="6"></line>
+                  <line x1="8" y1="12" x2="21" y2="12"></line>
+                  <line x1="8" y1="18" x2="21" y2="18"></line>
+                  <line x1="3" y1="6" x2="3.01" y2="6"></line>
+                  <line x1="3" y1="12" x2="3.01" y2="12"></line>
+                  <line x1="3" y1="18" x2="3.01" y2="18"></line>
+                </svg>
+              </div>
+              <h4>Chưa có bài hát trong danh sách</h4>
+              <p>Dán link YouTube playlist ở trên hoặc chọn một trong các gợi ý nhanh để bắt đầu nghe nhạc.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Tab 2: Lyrics Panel -->
+        <div class="panel-content" id="panelLyrics">
+          <div class="lyrics-card-content" id="lyricsCard">
+            <div class="lyrics-body" id="lyricsBody">
+              <div class="lyrics-loading" id="lyricsLoading">
+                <div class="lyrics-skeleton-line"></div>
+                <div class="lyrics-skeleton-line short"></div>
+                <div class="lyrics-skeleton-line"></div>
+                <p>Đang tìm lời bài hát...</p>
+              </div>
+
+              <div class="lyrics-container" id="lyricsContainer" style="display: none;"></div>
+
+              <div class="lyrics-empty" id="lyricsEmpty" style="display: none;">
+                <span class="empty-lyrics-icon">🎵</span>
+                <h4>Thưởng thức giai điệu</h4>
+                <p>Bản nhạc không lời hoặc chưa có lời đồng bộ</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- iOS Floating MiniPlayer (Visible on Mobile when in Queue tab) -->
+  <div class="mobile-mini-player" id="mobileMiniPlayer" style="display: none;">
+    <div class="mini-player-left" id="miniPlayerOpenDeck">
+      <img class="mini-art" id="miniArt" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=100&q=80" alt="Art">
+      <div class="mini-meta">
+        <p class="mini-title" id="miniTitle">Chưa có bài hát</p>
+        <p class="mini-artist" id="miniArtist">LockTune</p>
+      </div>
+    </div>
+    <div class="mini-controls">
+      <button class="mini-btn" id="miniPlayBtn" title="Phát / Tạm dừng">
+        <svg id="miniPlayIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M7 4.2a1.2 1.2 0 0 1 1.8-1l11.4 7.2a1.2 1.2 0 0 1 0 2.1L8.8 19.8A1.2 1.2 0 0 1 7 18.7V4.2z"/>
+        </svg>
+        <svg id="miniPauseIcon" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" style="display: none;">
+          <rect x="6" y="4" width="4" height="16" rx="2"></rect>
+          <rect x="14" y="4" width="4" height="16" rx="2"></rect>
+        </svg>
+      </button>
+      <button class="mini-btn" id="miniNextBtn" title="Bài tiếp">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M4 5.6v8.8a1 1 0 0 0 1.6.8L13 9.8V15a1 1 0 0 0 1.6.8l7-5a1 1 0 0 0 0-1.6l-7-5A1 1 0 0 0 13 5v5.2L5.6 4.8A1 1 0 0 0 4 5.6z"/>
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Native HTML5 Audio for Direct Stream (Dual-Audio Engine for Seamless Crossfade) -->
+  <audio id="html5Audio" playsinline preload="auto"></audio>
+  <audio id="html5AudioSecondary" playsinline preload="auto"></audio>
+
+  <!-- YouTube IFrame API -->
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <!-- App JS -->
+  <script src="app.js"></script>
+</body>
+</html>
