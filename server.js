@@ -30,6 +30,24 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
+function runYtDlp(args, options, callback) {
+  const localBin = path.join(__dirname, 'yt-dlp');
+  if (fs.existsSync(localBin)) {
+    return execFile(localBin, args, options, callback);
+  }
+  const cmd = process.platform === 'win32' ? 'python' : 'python3';
+  return execFile(cmd, ['-m', 'yt_dlp', ...args], options, callback);
+}
+
+function spawnYtDlp(args, options) {
+  const localBin = path.join(__dirname, 'yt-dlp');
+  if (fs.existsSync(localBin)) {
+    return spawn(localBin, args, options);
+  }
+  const cmd = process.platform === 'win32' ? 'python' : 'python3';
+  return spawn(cmd, ['-m', 'yt_dlp', ...args], options);
+}
+
 function getStreamUrl(videoId, callback) {
   const cached = streamUrlCache.get(videoId);
   if (cached && (Date.now() - cached.time < 3 * 60 * 60 * 1000)) {
@@ -37,7 +55,6 @@ function getStreamUrl(videoId, callback) {
   }
 
   const pyArgs = [
-    '-m', 'yt_dlp',
     '-f', 'ba[ext=m4a]/ba/b',
     '-g',
     '--no-playlist',
@@ -45,7 +62,7 @@ function getStreamUrl(videoId, callback) {
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
-  execFile('python', pyArgs, { timeout: 15000 }, (err, stdout, stderr) => {
+  runYtDlp(pyArgs, { timeout: 15000 }, (err, stdout, stderr) => {
     if (err || !stdout) {
       return callback(err || new Error('Failed to get direct stream URL'));
     }
@@ -71,7 +88,6 @@ function fallbackStreamSpawn(videoId, req, res) {
   });
 
   const pyArgs = [
-    '-m', 'yt_dlp',
     '-f', 'ba[ext=m4a]/ba/b',
     '--no-playlist',
     '--no-warnings',
@@ -79,7 +95,7 @@ function fallbackStreamSpawn(videoId, req, res) {
     videoUrl
   ];
 
-  const ytProcess = spawn('python', pyArgs);
+  const ytProcess = spawnYtDlp(pyArgs);
   ytProcess.stdout.pipe(res);
 
   ytProcess.on('error', (err) => {
@@ -276,7 +292,6 @@ async function fetchUnisonLyrics(videoId, songTitle, artist, duration = 0) {
 
 function fetchYouTubeSubtitles(videoId, callback) {
   const pyArgs = [
-    '-m', 'yt_dlp',
     '--skip-download',
     '--write-auto-subs',
     '--write-subs',
@@ -287,7 +302,7 @@ function fetchYouTubeSubtitles(videoId, callback) {
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
-  execFile('python', pyArgs, { maxBuffer: 5 * 1024 * 1024, timeout: 12000 }, async (err, stdout) => {
+  runYtDlp(pyArgs, { maxBuffer: 5 * 1024 * 1024, timeout: 12000 }, async (err, stdout) => {
     if (err || !stdout) {
       return callback({ found: false });
     }
@@ -337,6 +352,46 @@ function fetchYouTubeSubtitles(videoId, callback) {
     callback({ found: false });
   });
 }
+
+const CURATED_PRESETS = {
+  'PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj': {
+    title: 'Pop & Trending Hits',
+    entries: [
+      { id: 'kPa7bsKwL-c', title: 'Die With A Smile', artist: 'Lady Gaga, Bruno Mars', duration: 251, thumbnail: 'https://i.ytimg.com/vi/kPa7bsKwL-c/hqdefault.jpg' },
+      { id: 'eVli-tstM5E', title: 'Espresso', artist: 'Sabrina Carpenter', duration: 175, thumbnail: 'https://i.ytimg.com/vi/eVli-tstM5E/hqdefault.jpg' },
+      { id: 'd5gf9dXbPi0', title: 'BIRDS OF A FEATHER', artist: 'Billie Eilish', duration: 193, thumbnail: 'https://i.ytimg.com/vi/d5gf9dXbPi0/hqdefault.jpg' },
+      { id: '-uTX1n_s6g8', title: 'Taste', artist: 'Sabrina Carpenter', duration: 157, thumbnail: 'https://i.ytimg.com/vi/-uTX1n_s6g8/hqdefault.jpg' },
+      { id: '1RKqOmSkGgM', title: 'Good Luck, Babe!', artist: 'Chappell Roan', duration: 218, thumbnail: 'https://i.ytimg.com/vi/1RKqOmSkGgM/hqdefault.jpg' },
+      { id: 'xXv4Fv6k54E', title: 'I Had Some Help', artist: 'Post Malone ft. Morgan Wallen', duration: 178, thumbnail: 'https://i.ytimg.com/vi/xXv4Fv6k54E/hqdefault.jpg' },
+      { id: 'Oa_RSwwpPaA', title: 'Beautiful Things', artist: 'Benson Boone', duration: 180, thumbnail: 'https://i.ytimg.com/vi/Oa_RSwwpPaA/hqdefault.jpg' },
+      { id: 'q3zKK4vZyEg', title: 'Fortnight', artist: 'Taylor Swift ft. Post Malone', duration: 228, thumbnail: 'https://i.ytimg.com/vi/q3zKK4vZyEg/hqdefault.jpg' },
+      { id: 'aezstCBHopQ', title: 'Too Sweet', artist: 'Hozier', duration: 251, thumbnail: 'https://i.ytimg.com/vi/aezstCBHopQ/hqdefault.jpg' },
+      { id: 'GZ3zL7kT6_c', title: 'Lose Control', artist: 'Teddy Swims', duration: 210, thumbnail: 'https://i.ytimg.com/vi/GZ3zL7kT6_c/hqdefault.jpg' }
+    ]
+  },
+  'PLOzDu-MXXL3gX4VZsOqL_sHlK1uM7yPjM': {
+    title: 'Lofi Chill Coffee',
+    entries: [
+      { id: 'jfKfPfyJRdk', title: 'lofi hip hop radio - beats to relax/study to', artist: 'Lofi Girl', duration: 0, thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg' },
+      { id: '5qap5aO4i9A', title: 'Lofi Hip Hop Chill Beats', artist: 'ChilledCow', duration: 180, thumbnail: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg' },
+      { id: 'v7BOy7q5x9g', title: 'Coffee Shop Acoustic Chill', artist: 'Lofi Records', duration: 160, thumbnail: 'https://i.ytimg.com/vi/v7BOy7q5x9g/hqdefault.jpg' },
+      { id: '9bZkp7q19f0', title: 'Late Night Rain Lofi Study', artist: 'Chillhop Music', duration: 155, thumbnail: 'https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg' },
+      { id: 'oWfZi_6j7h4', title: 'Aesthetic Sunset Melody', artist: 'Lofi Lounge', duration: 145, thumbnail: 'https://i.ytimg.com/vi/oWfZi_6j7h4/hqdefault.jpg' }
+    ]
+  },
+  'PL15B1E77BB5708555': {
+    title: 'Acoustic Guitar Hits',
+    entries: [
+      { id: '09839DpTctU', title: 'Hotel California (Acoustic Live)', artist: 'Eagles', duration: 432, thumbnail: 'https://i.ytimg.com/vi/09839DpTctU/hqdefault.jpg' },
+      { id: 'JxPj3GAYYZ0', title: 'Tears In Heaven (Acoustic Live)', artist: 'Eric Clapton', duration: 276, thumbnail: 'https://i.ytimg.com/vi/JxPj3GAYYZ0/hqdefault.jpg' },
+      { id: 'tH2w6Oxx0kQ', title: 'Dust in the Wind', artist: 'Kansas', duration: 206, thumbnail: 'https://i.ytimg.com/vi/tH2w6Oxx0kQ/hqdefault.jpg' },
+      { id: 'UrIiLvgEE4U', title: 'More Than Words', artist: 'Extreme', duration: 247, thumbnail: 'https://i.ytimg.com/vi/UrIiLvgEE4U/hqdefault.jpg' },
+      { id: '6hzrDeceEKc', title: 'Wonderwall (Acoustic Version)', artist: 'Oasis', duration: 258, thumbnail: 'https://i.ytimg.com/vi/6hzrDeceEKc/hqdefault.jpg' },
+      { id: 'RBumgq5yVrA', title: 'Let Her Go', artist: 'Passenger', duration: 254, thumbnail: 'https://i.ytimg.com/vi/RBumgq5yVrA/hqdefault.jpg' },
+      { id: '2Vv-BfVoq4g', title: 'Perfect', artist: 'Ed Sheeran', duration: 263, thumbnail: 'https://i.ytimg.com/vi/2Vv-BfVoq4g/hqdefault.jpg' }
+    ]
+  }
+};
 
 function getLocalIpAddresses() {
   const interfaces = os.networkInterfaces();
@@ -481,6 +536,12 @@ const server = http.createServer((req, res) => {
       return;
     }
 
+    if (CURATED_PRESETS[listId]) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(CURATED_PRESETS[listId]));
+      return;
+    }
+
     let playlistUrl;
     const effectiveVideoId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
     // YouTube Mix playlists (RD...) must use watch URL with seed videoId
@@ -493,9 +554,9 @@ const server = http.createServer((req, res) => {
     }
 
     console.log(`[PLAYLIST] Quét danh sách: ${playlistUrl}`);
-    const pyArgs = ['-m', 'yt_dlp', '--flat-playlist', '-J', '--no-warnings', playlistUrl];
+    const pyArgs = ['--flat-playlist', '-J', '--no-warnings', playlistUrl];
 
-    execFile('python', pyArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+    runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
         console.warn('yt-dlp playlist error, attempting direct web scraper fallback:', stderr || err.message);
         fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {

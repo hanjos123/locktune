@@ -5,7 +5,7 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "postinstall": "pip install yt-dlp || pip3 install yt-dlp || python3 -m pip install yt-dlp || true"
+    "postinstall": "curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o yt-dlp && chmod +x yt-dlp || pip install yt-dlp || true"
   },
   "keywords": [
     "music-player",
