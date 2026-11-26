@@ -59,6 +59,7 @@ function getStreamUrl(videoId, callback) {
     '-g',
     '--no-playlist',
     '--no-warnings',
+    '--extractor-args', 'youtube:player_client=android,web',
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
@@ -91,6 +92,7 @@ function fallbackStreamSpawn(videoId, req, res) {
     '-f', 'ba[ext=m4a]/ba/b',
     '--no-playlist',
     '--no-warnings',
+    '--extractor-args', 'youtube:player_client=android,web',
     '-o', '-',
     videoUrl
   ];
@@ -297,6 +299,8 @@ function fetchYouTubeSubtitles(videoId, callback) {
     '--write-subs',
     '--sub-lang', 'vi,en',
     '--sub-format', 'json3/vtt',
+    '--no-warnings',
+    '--extractor-args', 'youtube:player_client=android,web',
     '--print', '%(subtitles)j',
     '--print', '%(automatic_captions)j',
     `https://www.youtube.com/watch?v=${videoId}`
@@ -515,6 +519,30 @@ const server = http.createServer((req, res) => {
   const isLyrics = pathname === '/api/lyrics' || pathname.endsWith('/lyrics') || (url.searchParams.has('title') && !url.searchParams.has('list'));
   const isZing = pathname === '/api/zing-lyrics' || pathname.endsWith('/zing-lyrics');
   const isHealth = pathname === '/api/health' || pathname.endsWith('/health');
+  const isOembed = pathname === '/api/oembed' || pathname.endsWith('/oembed');
+
+  if (isOembed) {
+    const videoId = url.searchParams.get('v');
+    if (!videoId) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Missing "v" parameter' }));
+      return;
+    }
+    (async () => {
+      try {
+        const ytRes = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
+        if (ytRes.ok) {
+          const odata = await ytRes.json();
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ title: odata.title, artist: odata.author_name }));
+          return;
+        }
+      } catch (_) {}
+      res.writeHead(404, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ error: 'Track info not found' }));
+    })();
+    return;
+  }
 
   // ==========================================
   // API 1: /api/playlist?list=PLAYLIST_ID
@@ -554,7 +582,14 @@ const server = http.createServer((req, res) => {
     }
 
     console.log(`[PLAYLIST] Quét danh sách: ${playlistUrl}`);
-    const pyArgs = ['--flat-playlist', '-J', '--no-warnings', playlistUrl];
+    const pyArgs = [
+      '--flat-playlist',
+      '--yes-playlist',
+      '-J',
+      '--no-warnings',
+      '--extractor-args', 'youtube:player_client=android,web',
+      playlistUrl
+    ];
 
     runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
@@ -850,7 +885,10 @@ const server = http.createServer((req, res) => {
     const ext = path.extname(safePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
-    res.writeHead(200, { 'Content-Type': contentType });
+    res.writeHead(200, {
+      'Content-Type': contentType,
+      'Cache-Control': ext === '.html' || ext === '.js' || ext === '.css' ? 'no-cache, must-revalidate' : 'public, max-age=86400'
+    });
     fs.createReadStream(safePath).pipe(res);
   });
 });

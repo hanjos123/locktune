@@ -820,15 +820,7 @@ const CURATED_PRESETS = {
 };
 
 async function fetchOEmbedTrackInfo(videoId) {
-  try {
-    const res = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data.title) {
-        return { title: data.title, artist: data.author_name || 'YouTube' };
-      }
-    }
-  } catch (_) {}
+  // 1. YouTube Official oEmbed (CORS enabled)
   try {
     const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
     if (res.ok) {
@@ -838,14 +830,38 @@ async function fetchOEmbedTrackInfo(videoId) {
       }
     }
   } catch (_) {}
+
+  // 2. Server Proxy oEmbed
+  try {
+    const res = await fetch(`/api/oembed?v=${videoId}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        return { title: data.title, artist: data.artist || 'YouTube' };
+      }
+    }
+  } catch (_) {}
+
+  // 3. noembed fallback
+  try {
+    const res = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        return { title: data.title, artist: data.author_name || 'YouTube' };
+      }
+    }
+  } catch (_) {}
+
   return null;
 }
 
 async function resolveQueueTrackNames(tracks) {
-  for (let i = 0; i < tracks.length; i += 3) {
-    const batch = tracks.slice(i, i + 3);
+  if (!Array.isArray(tracks) || tracks.length === 0) return;
+  for (let i = 0; i < tracks.length; i += 4) {
+    const batch = tracks.slice(i, i + 4);
     await Promise.all(batch.map(async (t) => {
-      if (!t.title || t.title.startsWith('Bài hát #') || t.title === 'Đang phát...') {
+      if (!t.title || t.title.startsWith('Bài hát #') || t.title === 'Đang phát...' || t.title === 'Track') {
         const info = await fetchOEmbedTrackInfo(t.id);
         if (info && info.title) {
           t.title = info.title;
@@ -949,6 +965,9 @@ async function loadPlaylist(listId, videoId = null) {
   } catch (err) {
     console.error('Fetch playlist error:', err);
     showToast('Đang phát qua YouTube & tải danh sách...', 'info');
+    if (playbackEngine === 'direct') {
+      switchToVideoMode();
+    }
     if (ytPlayer && ytPlayer.loadPlaylist) {
       ytPlayer.loadPlaylist({ list: listId, listType: 'playlist', index: 0, startSeconds: 0 });
 
@@ -956,7 +975,7 @@ async function loadPlaylist(listId, videoId = null) {
       let checkAttempts = 0;
       const pollPlaylist = setInterval(() => {
         checkAttempts++;
-        if (playlistTracks.length > 0 || checkAttempts > 15) {
+        if (checkAttempts > 20) {
           clearInterval(pollPlaylist);
           return;
         }
@@ -979,7 +998,7 @@ async function loadPlaylist(listId, videoId = null) {
             resolveQueueTrackNames(playlistTracks);
           }
         } catch (_) {}
-      }, 700);
+      }, 600);
     }
   }
 }
