@@ -263,6 +263,15 @@ function bindAudioEvents(audioEl) {
     if (audioEl !== currentAudio || playbackEngine !== 'direct') return;
     if (isCrossfading) return; // Đã được xử lý bởi Crossfade engine
 
+    // Ngăn chặn lỗi nhảy bài liên tục khi âm thanh chưa tải kịp hoặc luồng 00:00 bị ngắt
+    const cur = audioEl.currentTime || 0;
+    const dur = audioEl.duration || 0;
+    if (cur < 2 || (dur > 0 && cur < dur - 3)) {
+      console.warn('Audio kết thúc bất thường (<2s), tự động chuyển sang YouTube Player để không bị ngắt');
+      switchToVideoMode();
+      return;
+    }
+
     if (repeatMode === 'ONE') {
       audioEl.currentTime = 0;
       audioEl.play().catch(e => console.warn('Repeat play error:', e));
@@ -273,9 +282,9 @@ function bindAudioEvents(audioEl) {
 
   audioEl.addEventListener('error', (e) => {
     if (audioEl !== currentAudio || playbackEngine !== 'direct') return;
-    console.warn('HTML5 Audio Stream Error:', e);
-    showToast('Lỗi tải luồng nhạc. Đang tự động chuyển bài...', 'error');
-    setTimeout(() => playNextTrack(), 1500);
+    console.warn('HTML5 Audio Stream Error, chuyển sang phát qua YouTube Player:', e);
+    showToast('Đang phát qua YouTube Player...', 'info');
+    switchToVideoMode();
   });
 }
 
@@ -770,6 +779,87 @@ function stopIframeProgressTimer() {
 // ==========================================
 // 4. Loading Playlist & Videos
 // ==========================================
+const CURATED_PRESETS = {
+  'PLMC9KNkIncKtPzgY-5rmhvj7fax8fdxoj': {
+    title: 'Pop & Trending Hits',
+    entries: [
+      { id: 'kPa7bsKwL-c', title: 'Die With A Smile', artist: 'Lady Gaga, Bruno Mars', duration: 251, thumbnail: 'https://i.ytimg.com/vi/kPa7bsKwL-c/hqdefault.jpg' },
+      { id: 'eVli-tstM5E', title: 'Espresso', artist: 'Sabrina Carpenter', duration: 175, thumbnail: 'https://i.ytimg.com/vi/eVli-tstM5E/hqdefault.jpg' },
+      { id: 'd5gf9dXbPi0', title: 'BIRDS OF A FEATHER', artist: 'Billie Eilish', duration: 193, thumbnail: 'https://i.ytimg.com/vi/d5gf9dXbPi0/hqdefault.jpg' },
+      { id: '-uTX1n_s6g8', title: 'Taste', artist: 'Sabrina Carpenter', duration: 157, thumbnail: 'https://i.ytimg.com/vi/-uTX1n_s6g8/hqdefault.jpg' },
+      { id: '1RKqOmSkGgM', title: 'Good Luck, Babe!', artist: 'Chappell Roan', duration: 218, thumbnail: 'https://i.ytimg.com/vi/1RKqOmSkGgM/hqdefault.jpg' },
+      { id: 'xXv4Fv6k54E', title: 'I Had Some Help', artist: 'Post Malone ft. Morgan Wallen', duration: 178, thumbnail: 'https://i.ytimg.com/vi/xXv4Fv6k54E/hqdefault.jpg' },
+      { id: 'Oa_RSwwpPaA', title: 'Beautiful Things', artist: 'Benson Boone', duration: 180, thumbnail: 'https://i.ytimg.com/vi/Oa_RSwwpPaA/hqdefault.jpg' },
+      { id: 'q3zKK4vZyEg', title: 'Fortnight', artist: 'Taylor Swift ft. Post Malone', duration: 228, thumbnail: 'https://i.ytimg.com/vi/q3zKK4vZyEg/hqdefault.jpg' },
+      { id: 'aezstCBHopQ', title: 'Too Sweet', artist: 'Hozier', duration: 251, thumbnail: 'https://i.ytimg.com/vi/aezstCBHopQ/hqdefault.jpg' },
+      { id: 'GZ3zL7kT6_c', title: 'Lose Control', artist: 'Teddy Swims', duration: 210, thumbnail: 'https://i.ytimg.com/vi/GZ3zL7kT6_c/hqdefault.jpg' }
+    ]
+  },
+  'PLOzDu-MXXL3gX4VZsOqL_sHlK1uM7yPjM': {
+    title: 'Lofi Chill Coffee',
+    entries: [
+      { id: 'jfKfPfyJRdk', title: 'lofi hip hop radio - beats to relax/study to', artist: 'Lofi Girl', duration: 0, thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg' },
+      { id: '5qap5aO4i9A', title: 'Lofi Hip Hop Chill Beats', artist: 'ChilledCow', duration: 180, thumbnail: 'https://i.ytimg.com/vi/5qap5aO4i9A/hqdefault.jpg' },
+      { id: 'v7BOy7q5x9g', title: 'Coffee Shop Acoustic Chill', artist: 'Lofi Records', duration: 160, thumbnail: 'https://i.ytimg.com/vi/v7BOy7q5x9g/hqdefault.jpg' },
+      { id: '9bZkp7q19f0', title: 'Late Night Rain Lofi Study', artist: 'Chillhop Music', duration: 155, thumbnail: 'https://i.ytimg.com/vi/9bZkp7q19f0/hqdefault.jpg' },
+      { id: 'oWfZi_6j7h4', title: 'Aesthetic Sunset Melody', artist: 'Lofi Lounge', duration: 145, thumbnail: 'https://i.ytimg.com/vi/oWfZi_6j7h4/hqdefault.jpg' }
+    ]
+  },
+  'PL15B1E77BB5708555': {
+    title: 'Acoustic Guitar Hits',
+    entries: [
+      { id: '09839DpTctU', title: 'Hotel California (Acoustic Live)', artist: 'Eagles', duration: 432, thumbnail: 'https://i.ytimg.com/vi/09839DpTctU/hqdefault.jpg' },
+      { id: 'JxPj3GAYYZ0', title: 'Tears In Heaven (Acoustic Live)', artist: 'Eric Clapton', duration: 276, thumbnail: 'https://i.ytimg.com/vi/JxPj3GAYYZ0/hqdefault.jpg' },
+      { id: 'tH2w6Oxx0kQ', title: 'Dust in the Wind', artist: 'Kansas', duration: 206, thumbnail: 'https://i.ytimg.com/vi/tH2w6Oxx0kQ/hqdefault.jpg' },
+      { id: 'UrIiLvgEE4U', title: 'More Than Words', artist: 'Extreme', duration: 247, thumbnail: 'https://i.ytimg.com/vi/UrIiLvgEE4U/hqdefault.jpg' },
+      { id: '6hzrDeceEKc', title: 'Wonderwall (Acoustic Version)', artist: 'Oasis', duration: 258, thumbnail: 'https://i.ytimg.com/vi/6hzrDeceEKc/hqdefault.jpg' },
+      { id: 'RBumgq5yVrA', title: 'Let Her Go', artist: 'Passenger', duration: 254, thumbnail: 'https://i.ytimg.com/vi/RBumgq5yVrA/hqdefault.jpg' },
+      { id: '2Vv-BfVoq4g', title: 'Perfect', artist: 'Ed Sheeran', duration: 263, thumbnail: 'https://i.ytimg.com/vi/2Vv-BfVoq4g/hqdefault.jpg' }
+    ]
+  }
+};
+
+async function fetchOEmbedTrackInfo(videoId) {
+  try {
+    const res = await fetch(`https://noembed.com/embed?url=https://www.youtube.com/watch?v=${videoId}`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        return { title: data.title, artist: data.author_name || 'YouTube' };
+      }
+    }
+  } catch (_) {}
+  try {
+    const res = await fetch(`https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${videoId}&format=json`);
+    if (res.ok) {
+      const data = await res.json();
+      if (data && data.title) {
+        return { title: data.title, artist: data.author_name || 'YouTube' };
+      }
+    }
+  } catch (_) {}
+  return null;
+}
+
+async function resolveQueueTrackNames(tracks) {
+  for (let i = 0; i < tracks.length; i += 3) {
+    const batch = tracks.slice(i, i + 3);
+    await Promise.all(batch.map(async (t) => {
+      if (!t.title || t.title.startsWith('Bài hát #') || t.title === 'Đang phát...') {
+        const info = await fetchOEmbedTrackInfo(t.id);
+        if (info && info.title) {
+          t.title = info.title;
+          t.artist = info.artist;
+        }
+      }
+    }));
+    renderQueueList();
+    if (currentIndex >= 0 && tracks[currentIndex]) {
+      updateTrackUI(tracks[currentIndex]);
+    }
+  }
+}
+
 function parseYouTubeInput(input) {
   if (!input) return null;
   input = input.trim();
@@ -801,6 +891,23 @@ function parseYouTubeInput(input) {
 }
 
 async function loadPlaylist(listId, videoId = null) {
+  if (CURATED_PRESETS[listId]) {
+    const preset = CURATED_PRESETS[listId];
+    currentPlaylistId = listId;
+    playlistTracks = JSON.parse(JSON.stringify(preset.entries));
+    updateQueueCountDisplay(playlistTracks.length);
+    renderQueueList();
+    setInputCardCollapsed(true);
+    showToast(`Đã tải danh sách: ${preset.title}!`, 'success');
+    if (playbackEngine === 'direct') {
+      playDirectTrack(0);
+    } else {
+      currentIndex = 0;
+      playIFrameTrack(playlistTracks[0].id);
+    }
+    return;
+  }
+
   if (!videoId && listId.startsWith('RD') && listId.length >= 13) {
     videoId = listId.slice(2);
   }
@@ -869,6 +976,7 @@ async function loadPlaylist(listId, videoId = null) {
             renderQueueList();
             setInputCardCollapsed(true);
             highlightActiveQueueItem(ids[0]);
+            resolveQueueTrackNames(playlistTracks);
           }
         } catch (_) {}
       }, 700);
