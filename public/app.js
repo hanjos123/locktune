@@ -623,6 +623,44 @@ function onYtStateChange(event) {
     setTimeout(disableYouTubeCaptions, 150);
     setTimeout(disableYouTubeCaptions, 500);
 
+    // Tự động khôi phục danh sách hàng đợi từ YouTube Mix nếu danh sách đang trống
+    if (playlistTracks.length === 0 && ytPlayer && typeof ytPlayer.getPlaylist === 'function') {
+      try {
+        const ids = ytPlayer.getPlaylist();
+        if (Array.isArray(ids) && ids.length > 0) {
+          playlistTracks = ids.map((id, idx) => ({
+            id: id,
+            title: `Bài hát #${idx + 1}`,
+            artist: 'YouTube Mix',
+            duration: 0,
+            thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+          }));
+          updateQueueCountDisplay(playlistTracks.length);
+          renderQueueList();
+          const activeIdx = typeof ytPlayer.getPlaylistIndex === 'function' ? ytPlayer.getPlaylistIndex() : 0;
+          if (activeIdx >= 0 && ids[activeIdx]) {
+            currentIndex = activeIdx;
+            highlightActiveQueueItem(ids[activeIdx]);
+          }
+        }
+      } catch (_) {}
+    }
+
+    // Tự động cập nhật tiêu đề thật và kênh từ video đang phát
+    try {
+      const vData = typeof ytPlayer.getVideoData === 'function' ? ytPlayer.getVideoData() : null;
+      if (vData && vData.title && playlistTracks.length > 0) {
+        const curId = vData.video_id;
+        const found = playlistTracks.find(t => t.id === curId);
+        if (found && (!found.title || found.title.startsWith('Bài hát #') || found.title === 'Đang phát...')) {
+          found.title = vData.title;
+          if (vData.author) found.artist = vData.author;
+          updateTrackUI(found);
+          renderQueueList();
+        }
+      }
+    } catch (_) {}
+
     if (currentIndex >= 0 && playlistTracks[currentIndex]) {
       updateTrackUI(playlistTracks[currentIndex]);
       highlightActiveQueueItem(playlistTracks[currentIndex].id);
@@ -744,7 +782,8 @@ function parseYouTubeInput(input) {
       vid = urlObj.pathname.slice(1);
     }
     if (listId) {
-      return { type: 'playlist', id: listId, videoId: vid };
+      const seed = vid || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : null);
+      return { type: 'playlist', id: listId, videoId: seed };
     }
     if (vid) {
       return { type: 'video', id: vid };
@@ -762,6 +801,9 @@ function parseYouTubeInput(input) {
 }
 
 async function loadPlaylist(listId, videoId = null) {
+  if (!videoId && listId.startsWith('RD') && listId.length >= 13) {
+    videoId = listId.slice(2);
+  }
   showToast('Đang quét danh sách bài hát từ YouTube...', 'info');
   updateStatus('Đang tải playlist...', true);
 
@@ -799,9 +841,37 @@ async function loadPlaylist(listId, videoId = null) {
     }
   } catch (err) {
     console.error('Fetch playlist error:', err);
-    showToast('Đang chuyển tiếp qua YouTube Player...', 'info');
+    showToast('Đang phát qua YouTube & tải danh sách...', 'info');
     if (ytPlayer && ytPlayer.loadPlaylist) {
       ytPlayer.loadPlaylist({ list: listId, listType: 'playlist', index: 0, startSeconds: 0 });
+
+      // Tự động khôi phục danh sách bài hát trực tiếp từ YouTube Iframe API
+      let checkAttempts = 0;
+      const pollPlaylist = setInterval(() => {
+        checkAttempts++;
+        if (playlistTracks.length > 0 || checkAttempts > 15) {
+          clearInterval(pollPlaylist);
+          return;
+        }
+        try {
+          const ids = ytPlayer.getPlaylist();
+          if (Array.isArray(ids) && ids.length > 0) {
+            clearInterval(pollPlaylist);
+            currentPlaylistId = listId;
+            playlistTracks = ids.map((id, idx) => ({
+              id: id,
+              title: idx === 0 && videoId ? 'Đang phát...' : `Bài hát #${idx + 1}`,
+              artist: 'YouTube Mix',
+              duration: 0,
+              thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+            }));
+            updateQueueCountDisplay(playlistTracks.length);
+            renderQueueList();
+            setInputCardCollapsed(true);
+            highlightActiveQueueItem(ids[0]);
+          }
+        } catch (_) {}
+      }, 700);
     }
   }
 }

@@ -351,6 +351,86 @@ function getLocalIpAddresses() {
   return addresses;
 }
 
+function fetchPlaylistViaScrape(targetUrl, listId, callback) {
+  const req = https.get(targetUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7',
+      'Cookie': 'CONSENT=YES+1'
+    }
+  }, (res) => {
+    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      return fetchPlaylistViaScrape(res.headers.location, listId, callback);
+    }
+    let html = '';
+    res.on('data', chunk => { html += chunk; });
+    res.on('end', () => {
+      try {
+        const match = html.match(/var ytInitialData = ({.*?});<\/script>/s) || html.match(/ytInitialData\s*=\s*({.+?});/);
+        if (!match) {
+          return callback(new Error('ytInitialData not found'));
+        }
+        const data = JSON.parse(match[1]);
+        const entries = [];
+
+        // 1. YouTube Mix / Radio (RD...) in watch page
+        const watchPlaylist = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents;
+        if (Array.isArray(watchPlaylist)) {
+          for (const item of watchPlaylist) {
+            const renderer = item?.playlistPanelVideoRenderer;
+            if (!renderer || !renderer.videoId) continue;
+            const title = renderer.title?.simpleText || renderer.title?.runs?.[0]?.text || 'Track';
+            const artist = renderer.shortBylineText?.runs?.[0]?.text || 'YouTube';
+            entries.push({
+              id: renderer.videoId,
+              title: title,
+              artist: artist,
+              duration: 0,
+              thumbnail: `https://i.ytimg.com/vi/${renderer.videoId}/hqdefault.jpg`
+            });
+          }
+        }
+
+        // 2. Standard Playlist (PL...) in browse page
+        if (entries.length === 0) {
+          const browseItems = data?.contents?.twoColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents?.[0]?.itemSectionRenderer?.contents?.[0]?.playlistVideoListRenderer?.contents;
+          if (Array.isArray(browseItems)) {
+            for (const item of browseItems) {
+              const renderer = item?.playlistVideoRenderer;
+              if (!renderer || !renderer.videoId) continue;
+              const title = renderer.title?.runs?.[0]?.text || 'Track';
+              const artist = renderer.shortBylineText?.runs?.[0]?.text || 'YouTube';
+              const duration = parseInt(renderer.lengthSeconds, 10) || 0;
+              entries.push({
+                id: renderer.videoId,
+                title: title,
+                artist: artist,
+                duration: duration,
+                thumbnail: `https://i.ytimg.com/vi/${renderer.videoId}/hqdefault.jpg`
+              });
+            }
+          }
+        }
+
+        if (entries.length === 0) {
+          return callback(new Error('No entries extracted'));
+        }
+
+        const title = data?.metadata?.playlistMetadataRenderer?.title || 'YouTube Mix';
+        callback(null, { title, entries });
+      } catch (err) {
+        callback(err);
+      }
+    });
+  });
+
+  req.on('error', err => callback(err));
+  req.setTimeout(8000, () => {
+    req.destroy();
+    callback(new Error('Scrape timeout'));
+  });
+}
+
 const server = http.createServer((req, res) => {
   // CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -364,14 +444,21 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const url = new URL(req.url, `http://${req.headers.host}`);
+  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
+
+  const isPlaylist = pathname === '/api/playlist' || pathname.endsWith('/playlist') || url.searchParams.has('list');
+  const isStream = pathname === '/api/stream' || pathname.endsWith('/stream') || (url.searchParams.has('v') && !url.searchParams.has('title') && !url.searchParams.has('list'));
+  const isThumb = pathname === '/api/thumb' || pathname.endsWith('/thumb');
+  const isLyrics = pathname === '/api/lyrics' || pathname.endsWith('/lyrics') || (url.searchParams.has('title') && !url.searchParams.has('list'));
+  const isZing = pathname === '/api/zing-lyrics' || pathname.endsWith('/zing-lyrics');
+  const isHealth = pathname === '/api/health' || pathname.endsWith('/health');
 
   // ==========================================
   // API 1: /api/playlist?list=PLAYLIST_ID
   // Fetches full tracklist without downloading
   // ==========================================
-  if (pathname === '/api/playlist') {
+  if (isPlaylist) {
     const listId = url.searchParams.get('list');
     const videoId = url.searchParams.get('v');
     if (!listId) {
@@ -388,11 +475,11 @@ const server = http.createServer((req, res) => {
     }
 
     let playlistUrl;
+    const effectiveVideoId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
     // YouTube Mix playlists (RD...) must use watch URL with seed videoId
     if (listId.startsWith('RD')) {
-      const seedVideoId = videoId || (listId.length >= 13 ? listId.slice(2) : '');
-      playlistUrl = seedVideoId
-        ? `https://www.youtube.com/watch?v=${seedVideoId}&list=${listId}`
+      playlistUrl = effectiveVideoId
+        ? `https://www.youtube.com/watch?v=${effectiveVideoId}&list=${listId}`
         : `https://www.youtube.com/playlist?list=${listId}`;
     } else {
       playlistUrl = `https://www.youtube.com/playlist?list=${listId}`;
@@ -403,9 +490,18 @@ const server = http.createServer((req, res) => {
 
     execFile('python', pyArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
       if (err) {
-        console.error('yt-dlp playlist error:', stderr || err.message);
-        res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Failed to fetch playlist info', details: err.message }));
+        console.warn('yt-dlp playlist error, attempting direct web scraper fallback:', stderr || err.message);
+        fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {
+          if (scrapeErr || !scrapeResult || !scrapeResult.entries || scrapeResult.entries.length === 0) {
+            console.error('All playlist resolution methods failed:', scrapeErr || 'No entries');
+            res.writeHead(500, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Failed to fetch playlist info', details: err.message }));
+            return;
+          }
+          playlistCache.set(cacheKey, scrapeResult);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(scrapeResult));
+        });
         return;
       }
 
@@ -438,7 +534,7 @@ const server = http.createServer((req, res) => {
   // Full HTTP Range Proxy with 206 Partial Content Support
   // Allows INSTANT, BUFFERLESS SEEKING to any second!
   // ==========================================
-  if (pathname === '/api/stream') {
+  if (isStream) {
     const videoId = url.searchParams.get('v');
     if (!videoId) {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
@@ -526,7 +622,7 @@ const server = http.createServer((req, res) => {
   // API: /api/thumb?v=VIDEO_ID
   // Proxy thumbnail for same-origin canvas color extraction
   // ==========================================
-  if (pathname === '/api/thumb') {
+  if (isThumb) {
     const videoId = url.searchParams.get('v');
     if (!videoId) {
       res.writeHead(400, { 'Content-Type': 'text/plain' });
@@ -552,7 +648,7 @@ const server = http.createServer((req, res) => {
   // API 3: /api/lyrics?title=...&artist=...&v=...
   // Fetches synced LRC lyrics or plain lyrics from LRCLIB / YouTube
   // ==========================================
-  if (pathname === '/api/lyrics') {
+  if (isLyrics) {
     const title = (url.searchParams.get('title') || '').trim();
     const artist = (url.searchParams.get('artist') || '').trim();
     const videoId = (url.searchParams.get('v') || '').trim();
