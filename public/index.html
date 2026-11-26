@@ -14,7 +14,7 @@
   <link rel="icon" type="image/png" href="favicon.png">
   <link rel="apple-touch-icon" href="logo.png">
   
-  <link rel="stylesheet" href="style.css?ver=2.2.2">
+  <link rel="stylesheet" href="style.css?ver=2.3.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -143,13 +143,6 @@
           <div class="art-frame" id="artFrame">
             <img id="albumArt" src="https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?w=800&q=80" alt="Album Art">
             
-            <!-- Video Container (Toggled via button) -->
-            <div class="video-overlay" id="videoOverlay">
-              <div id="ytPlayer"></div>
-              <!-- Transparent Click Barrier (Click video để Play/Pause, hoàn toàn không có UI) -->
-              <div class="video-click-barrier" id="videoClickBarrier"></div>
-            </div>
-
             <!-- Aspect Ratio Toggle Button (16:9 / 1:1) -->
             <button class="art-ratio-btn" id="artRatioBtn" type="button" title="Đổi tỷ lệ ảnh (16:9 / Vuông 1:1)">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -166,27 +159,6 @@
               <span class="wave-bar"></span>
               <span class="wave-bar"></span>
             </div>
-          </div>
-
-          <!-- Mode Toggle: Art vs Video -->
-          <div class="view-toggle">
-            <button class="toggle-btn active" id="modeArtBtn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
-                <circle cx="8.5" cy="8.5" r="1.5"></circle>
-                <polyline points="21 15 16 10 5 21"></polyline>
-              </svg>
-              <span>Nghe Nhạc</span>
-            </button>
-            <button class="toggle-btn" id="modeVideoBtn">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"></rect>
-                <line x1="7" y1="2" x2="7" y2="22"></line>
-                <line x1="17" y1="2" x2="17" y2="22"></line>
-                <line x1="2" y1="12" x2="22" y2="12"></line>
-              </svg>
-              <span>Xem Video</span>
-            </button>
           </div>
         </div>
 
@@ -411,6 +383,6 @@
   <!-- YouTube IFrame API -->
   <script src="https://www.youtube.com/iframe_api"></script>
   <!-- App JS -->
-  <script src="app.js?ver=2.2.2"></script>
+  <script src="app.js?ver=2.3.0"></script>
 </body>
 </html>
