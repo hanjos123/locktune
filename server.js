@@ -544,6 +544,94 @@ function getLocalIpAddresses() {
   return addresses;
 }
 
+async function fetchInnerTubeMix(listId, videoId) {
+  const seedId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
+  if (!seedId) return null;
+
+  try {
+    const res = await fetch('https://www.youtube.com/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip'
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'ANDROID',
+            clientVersion: '19.09.37',
+            androidSdkVersion: 30,
+            hl: 'vi',
+            gl: 'VN'
+          }
+        },
+        videoId: seedId,
+        playlistId: listId
+      }),
+      signal: AbortSignal.timeout(6000)
+    });
+
+    if (!res.ok) return null;
+    const json = await res.json();
+    const playlist = json?.contents?.singleColumnWatchNextResults?.playlist?.playlist
+      || json?.contents?.twoColumnWatchNextResults?.playlist?.playlist;
+    const items = playlist?.contents;
+    if (Array.isArray(items) && items.length > 0) {
+      const entries = [];
+      for (const item of items) {
+        const r = item?.playlistPanelVideoRenderer;
+        if (!r || !r.videoId) continue;
+        const title = r.title?.runs?.[0]?.text || r.title?.simpleText || 'Track';
+        const artist = r.shortBylineText?.runs?.[0]?.text || 'YouTube';
+        entries.push({
+          id: r.videoId,
+          title: title,
+          artist: artist,
+          duration: 0,
+          thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`
+        });
+      }
+      if (entries.length > 0) {
+        return {
+          title: playlist.title || 'YouTube Mix',
+          entries
+        };
+      }
+    }
+  } catch (err) {
+    console.warn('[INNERTUBE] Mix error:', err.message);
+  }
+  return null;
+}
+
+async function fetchPipedPlaylist(listId) {
+  const instances = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.privacy.com.de',
+    'https://pipedapi.leptons.xyz'
+  ];
+  for (const base of instances) {
+    try {
+      const res = await fetch(`${base}/playlists/${listId}`, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data.relatedStreams) && data.relatedStreams.length > 0) {
+        return {
+          title: data.name || 'YouTube Playlist',
+          entries: data.relatedStreams.map((e, idx) => ({
+            id: e.url?.replace('/watch?v=', '') || e.id,
+            title: e.title || `Track ${idx + 1}`,
+            artist: e.uploaderName || 'YouTube',
+            duration: e.duration || 0,
+            thumbnail: e.thumbnail || `https://i.ytimg.com/vi/${e.url?.replace('/watch?v=', '')}/hqdefault.jpg`
+          }))
+        };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
 function fetchPlaylistViaScrape(targetUrl, listId, callback) {
   let called = false;
   const safeCallback = (err, result) => {
@@ -705,66 +793,116 @@ const server = http.createServer((req, res) => {
       return;
     }
 
-    let playlistUrl;
     const effectiveVideoId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
-    // YouTube Mix playlists (RD...) must use watch URL with seed videoId
-    if (listId.startsWith('RD')) {
-      playlistUrl = effectiveVideoId
-        ? `https://www.youtube.com/watch?v=${effectiveVideoId}&list=${listId}`
-        : `https://www.youtube.com/playlist?list=${listId}`;
-    } else {
-      playlistUrl = `https://www.youtube.com/playlist?list=${listId}`;
-    }
 
-    console.log(`[PLAYLIST] Quét danh sách: ${playlistUrl}`);
-    const pyArgs = [
-      '--flat-playlist',
-      '--yes-playlist',
-      '-J',
-      '--no-warnings',
-      '--force-ipv4',
-      '--no-check-certificates',
-      '--extractor-args', 'youtube:player_client=android',
-      playlistUrl
-    ];
-
-    runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024, timeout: 35000 }, (err, stdout, stderr) => {
-      if (err) {
-        console.warn('yt-dlp playlist error, attempting direct web scraper fallback:', stderr || err.message);
-        fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {
-          if (res.headersSent) return;
-          if (scrapeErr || !scrapeResult || !scrapeResult.entries || scrapeResult.entries.length === 0) {
-            console.error('All playlist resolution methods failed:', scrapeErr || 'No entries');
-            res.writeHead(500, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Failed to fetch playlist info', details: err.message }));
-            return;
-          }
-          playlistCache.set(cacheKey, scrapeResult);
+    (async () => {
+      // 1. YouTube Mix (RD...): Quét trực tiếp bằng InnerTube API (Hoàn toàn không bị YouTube chặn 403!)
+      if (listId.startsWith('RD')) {
+        console.log(`[MIX] Quét Mix qua InnerTube API: ${listId} (seed: ${effectiveVideoId})`);
+        const mixData = await fetchInnerTubeMix(listId, effectiveVideoId);
+        if (mixData && mixData.entries.length > 0) {
+          playlistCache.set(cacheKey, mixData);
           res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(scrapeResult));
-        });
+          res.end(JSON.stringify(mixData));
+          return;
+        }
+        // Dự phòng: trả về bài seed để phát ngay lập tức
+        if (effectiveVideoId) {
+          const singleSeed = {
+            title: 'YouTube Mix',
+            entries: [{
+              id: effectiveVideoId,
+              title: 'Bài hát đang phát',
+              artist: 'YouTube Mix',
+              duration: 0,
+              thumbnail: `https://i.ytimg.com/vi/${effectiveVideoId}/hqdefault.jpg`
+            }]
+          };
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(singleSeed));
+          return;
+        }
+      }
+
+      // 2. Thử Piped Playlist API trước
+      const pipedData = await fetchPipedPlaylist(listId);
+      if (pipedData && pipedData.entries.length > 0) {
+        playlistCache.set(cacheKey, pipedData);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(pipedData));
         return;
       }
 
-      try {
-        const data = JSON.parse(stdout);
-        const result = {
-          title: data.title || 'YouTube Playlist',
-          entries: (data.entries || []).map((e, idx) => ({
-            id: e.id,
-            title: e.title || `Track ${idx + 1}`,
-            artist: e.uploader || e.channel || 'YouTube',
-            duration: e.duration || 0,
-            thumbnail: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`
-          }))
-        };
+      // 3. Fallback sang yt-dlp
+      const playlistUrl = `https://www.youtube.com/playlist?list=${listId}`;
+      console.log(`[PLAYLIST] Quét danh sách: ${playlistUrl}`);
+      const pyArgs = [
+        '--flat-playlist',
+        '--yes-playlist',
+        '-J',
+        '--no-warnings',
+        '--force-ipv4',
+        '--no-check-certificates',
+        '--extractor-args', 'youtube:player_client=android',
+        playlistUrl
+      ];
 
-        playlistCache.set(cacheKey, result);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify(result));
-      } catch (parseErr) {
+      runYtDlp(pyArgs, { maxBuffer: 10 * 1024 * 1024, timeout: 25000 }, (err, stdout, stderr) => {
+        if (!err && stdout) {
+          try {
+            const data = JSON.parse(stdout);
+            const result = {
+              title: data.title || 'YouTube Playlist',
+              entries: (data.entries || []).map((e, idx) => ({
+                id: e.id,
+                title: e.title || `Track ${idx + 1}`,
+                artist: e.uploader || e.channel || 'YouTube',
+                duration: e.duration || 0,
+                thumbnail: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`
+              }))
+            };
+            if (result.entries.length > 0) {
+              playlistCache.set(cacheKey, result);
+              res.writeHead(200, { 'Content-Type': 'application/json' });
+              res.end(JSON.stringify(result));
+              return;
+            }
+          } catch (_) {}
+        }
+
+        // 4. Fallback cuối cùng
+        fetchPlaylistViaScrape(playlistUrl, listId, (scrapeErr, scrapeResult) => {
+          if (res.headersSent) return;
+          if (scrapeResult && scrapeResult.entries && scrapeResult.entries.length > 0) {
+            playlistCache.set(cacheKey, scrapeResult);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(scrapeResult));
+            return;
+          }
+          if (effectiveVideoId) {
+            const seedResult = {
+              title: 'YouTube Playlist',
+              entries: [{
+                id: effectiveVideoId,
+                title: 'Bài hát đang phát',
+                artist: 'YouTube',
+                duration: 0,
+                thumbnail: `https://i.ytimg.com/vi/${effectiveVideoId}/hqdefault.jpg`
+              }]
+            };
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(seedResult));
+            return;
+          }
+          res.writeHead(500, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Failed to fetch playlist info' }));
+        });
+      });
+    })().catch(err => {
+      console.error('Playlist Handler Error:', err.message);
+      if (!res.headersSent) {
         res.writeHead(500, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ error: 'Failed to parse playlist data' }));
+        res.end(JSON.stringify({ error: 'Internal server error' }));
       }
     });
     return;

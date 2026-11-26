@@ -982,6 +982,33 @@ async function loadPlaylist(listId, videoId = null) {
   if (!videoId && listId.startsWith('RD') && listId.length >= 13) {
     videoId = listId.slice(2);
   }
+
+  // INSTANT SEED: Khởi tạo và phát ngay bài seed trong 0ms để người dùng nghe nhạc lập tức!
+  if (videoId && (playlistTracks.length === 0 || currentPlaylistId !== listId)) {
+    const seedTrack = {
+      id: videoId,
+      title: 'Đang tải bài hát...',
+      artist: 'YouTube Mix',
+      duration: 0,
+      thumbnail: `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
+    };
+    currentPlaylistId = listId;
+    playlistTracks = [seedTrack];
+    updateQueueCountDisplay(1);
+    renderQueueList();
+    setInputCardCollapsed(true);
+    playDirectTrack(0);
+
+    fetchOEmbedTrackInfo(videoId).then(info => {
+      if (info && info.title) {
+        seedTrack.title = info.title;
+        seedTrack.artist = info.artist;
+        updateTrackUI(seedTrack);
+        renderQueueList();
+      }
+    });
+  }
+
   showToast('Đang quét danh sách bài hát từ YouTube...', 'info');
   updateStatus('Đang tải playlist...', true);
 
@@ -995,12 +1022,17 @@ async function loadPlaylist(listId, videoId = null) {
     const data = await res.json();
 
     if (!data.entries || data.entries.length === 0) {
-      showToast('Playlist trống hoặc không công khai', 'error');
+      if (!videoId) showToast('Playlist trống hoặc không công khai', 'error');
       return;
     }
 
     currentPlaylistId = listId;
+    const currentTrackId = playlistTracks[currentIndex]?.id;
     playlistTracks = data.entries;
+    const matchIdx = playlistTracks.findIndex(t => t.id === currentTrackId);
+    if (matchIdx >= 0) {
+      currentIndex = matchIdx;
+    }
     updateQueueCountDisplay(playlistTracks.length);
     renderQueueList();
     setInputCardCollapsed(true);
@@ -1010,12 +1042,9 @@ async function loadPlaylist(listId, videoId = null) {
 
     showToast(`Đã tải thành công ${playlistTracks.length} bài hát!`, 'success');
 
-    // Start playing first track
-    if (playbackEngine === 'direct') {
-      playDirectTrack(0);
-    } else {
-      currentIndex = 0;
-      playIFrameTrack(playlistTracks[0].id);
+    // Start playing first track if not already playing
+    if (!isPlaying) {
+      playDirectTrack(currentIndex >= 0 ? currentIndex : 0);
     }
   } catch (err) {
     console.error('Fetch playlist error:', err);
