@@ -545,7 +545,7 @@ function getLocalIpAddresses() {
 }
 
 async function fetchInnerTubeMix(listId, videoId) {
-  const seedId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
+  const seedId = videoId || (listId && listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
   if (!seedId) return null;
 
   try {
@@ -553,14 +553,13 @@ async function fetchInnerTubeMix(listId, videoId) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'com.google.android.youtube/19.09.37 (Linux; U; Android 11) gzip'
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
       },
       body: JSON.stringify({
         context: {
           client: {
-            clientName: 'ANDROID',
-            clientVersion: '19.09.37',
-            androidSdkVersion: 30,
+            clientName: 'WEB',
+            clientVersion: '2.20240315.00.00',
             hl: 'vi',
             gl: 'VN'
           }
@@ -573,25 +572,32 @@ async function fetchInnerTubeMix(listId, videoId) {
 
     if (!res.ok) return null;
     const json = await res.json();
-    const playlist = json?.contents?.singleColumnWatchNextResults?.playlist?.playlist
-      || json?.contents?.twoColumnWatchNextResults?.playlist?.playlist;
+    const playlist = json?.contents?.twoColumnWatchNextResults?.playlist?.playlist
+      || json?.contents?.singleColumnWatchNextResults?.playlist?.playlist;
     const items = playlist?.contents;
     if (Array.isArray(items) && items.length > 0) {
       const entries = [];
       for (const item of items) {
         const r = item?.playlistPanelVideoRenderer;
         if (!r || !r.videoId) continue;
-        const title = r.title?.runs?.[0]?.text || r.title?.simpleText || 'Track';
+        const title = r.title?.simpleText || r.title?.runs?.[0]?.text || 'Track';
         const artist = r.shortBylineText?.runs?.[0]?.text || 'YouTube';
+        const durationText = r.lengthText?.simpleText || '0:00';
+        let duration = 0;
+        if (durationText) {
+          const parts = durationText.split(':').map(Number);
+          if (parts.length === 2) duration = parts[0] * 60 + parts[1];
+          else if (parts.length === 3) duration = parts[0] * 3600 + parts[1] * 60 + parts[2];
+        }
         entries.push({
           id: r.videoId,
           title: title,
           artist: artist,
-          duration: 0,
-          thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`
+          duration: duration,
+          thumbnail: r.thumbnail?.thumbnails?.[0]?.url || `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`
         });
       }
-      if (entries.length > 0) {
+      if (entries.length > 1) {
         return {
           title: playlist.title || 'YouTube Mix',
           entries
@@ -600,6 +606,83 @@ async function fetchInnerTubeMix(listId, videoId) {
     }
   } catch (err) {
     console.warn('[INNERTUBE] Mix error:', err.message);
+  }
+  return null;
+}
+
+async function fetchPipedMix(seedVideoId) {
+  if (!seedVideoId) return null;
+  const instances = [
+    'https://pipedapi.kavin.rocks',
+    'https://api.piped.privacy.com.de',
+    'https://pipedapi.leptons.xyz',
+    'https://pipedapi.moomoo.me'
+  ];
+  for (const base of instances) {
+    try {
+      const res = await fetch(`${base}/streams/${seedVideoId}`, { signal: AbortSignal.timeout(3500) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const entries = [];
+      if (data.title) {
+        entries.push({
+          id: seedVideoId,
+          title: data.title,
+          artist: data.uploader || 'YouTube',
+          duration: data.duration || 0,
+          thumbnail: data.thumbnailUrl || `https://i.ytimg.com/vi/${seedVideoId}/hqdefault.jpg`
+        });
+      }
+      if (Array.isArray(data.relatedStreams)) {
+        for (const r of data.relatedStreams) {
+          const vId = r.url?.replace('/watch?v=', '') || r.id;
+          if (!vId) continue;
+          entries.push({
+            id: vId,
+            title: r.title || 'Track',
+            artist: r.uploaderName || 'YouTube',
+            duration: r.duration || 0,
+            thumbnail: r.thumbnail || `https://i.ytimg.com/vi/${vId}/hqdefault.jpg`
+          });
+        }
+      }
+      if (entries.length > 1) {
+        return {
+          title: `YouTube Mix - ${data.title || ''}`,
+          entries
+        };
+      }
+    } catch (_) {}
+  }
+  return null;
+}
+
+async function fetchInvidiousPlaylist(listId) {
+  const instances = [
+    'https://yt.chocolatemoo53.com',
+    'https://inv.tux.pizza',
+    'https://invidious.nerdvpn.de',
+    'https://yewtu.be',
+    'https://invidious.projectsegfau.lt'
+  ];
+  for (const base of instances) {
+    try {
+      const res = await fetch(`${base}/api/v1/playlists/${listId}`, { signal: AbortSignal.timeout(3500) });
+      if (!res.ok) continue;
+      const data = await res.json();
+      if (Array.isArray(data.videos) && data.videos.length > 0) {
+        return {
+          title: data.title || 'YouTube Playlist',
+          entries: data.videos.map((v, idx) => ({
+            id: v.videoId,
+            title: v.title || `Track ${idx + 1}`,
+            artist: v.author || 'YouTube',
+            duration: v.lengthSeconds || 0,
+            thumbnail: `https://i.ytimg.com/vi/${v.videoId}/hqdefault.jpg`
+          }))
+        };
+      }
+    } catch (_) {}
   }
   return null;
 }
@@ -796,41 +879,59 @@ const server = http.createServer((req, res) => {
     const effectiveVideoId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
 
     (async () => {
-      // 1. YouTube Mix (RD...): Quét trực tiếp bằng InnerTube API (Hoàn toàn không bị YouTube chặn 403!)
+      // 1. YouTube Mix (RD...): Quét trực tiếp bằng InnerTube API
       if (listId.startsWith('RD')) {
-        console.log(`[MIX] Quét Mix qua InnerTube API: ${listId} (seed: ${effectiveVideoId})`);
+        console.log(`[MIX] Quét Mix qua InnerTube: ${listId} (seed: ${effectiveVideoId})`);
         const mixData = await fetchInnerTubeMix(listId, effectiveVideoId);
-        if (mixData && mixData.entries.length > 0) {
+        if (mixData && mixData.entries.length > 1) {
+          console.log(`[MIX] InnerTube thành công, tìm thấy ${mixData.entries.length} bài!`);
           playlistCache.set(cacheKey, mixData);
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify(mixData));
           return;
         }
-        // Dự phòng: trả về bài seed để phát ngay lập tức
+
+        // 2. Thử Piped Mix
         if (effectiveVideoId) {
-          const singleSeed = {
-            title: 'YouTube Mix',
-            entries: [{
-              id: effectiveVideoId,
-              title: 'Bài hát đang phát',
-              artist: 'YouTube Mix',
-              duration: 0,
-              thumbnail: `https://i.ytimg.com/vi/${effectiveVideoId}/hqdefault.jpg`
-            }]
-          };
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify(singleSeed));
-          return;
+          console.log(`[MIX] Fallback sang Piped Mix cho seed: ${effectiveVideoId}`);
+          const pipedMix = await fetchPipedMix(effectiveVideoId);
+          if (pipedMix && pipedMix.entries.length > 1) {
+            console.log(`[MIX] Piped Mix thành công, tìm thấy ${pipedMix.entries.length} bài!`);
+            playlistCache.set(cacheKey, pipedMix);
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify(pipedMix));
+            return;
+          }
         }
       }
 
-      // 2. Thử Piped Playlist API trước
+      // 3. Thử Invidious Playlist API (cho PL... hoặc Mix)
+      const invidiousData = await fetchInvidiousPlaylist(listId);
+      if (invidiousData && invidiousData.entries.length > 0) {
+        playlistCache.set(cacheKey, invidiousData);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(invidiousData));
+        return;
+      }
+
+      // 4. Thử Piped Playlist API
       const pipedData = await fetchPipedPlaylist(listId);
       if (pipedData && pipedData.entries.length > 0) {
         playlistCache.set(cacheKey, pipedData);
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify(pipedData));
         return;
+      }
+
+      // 5. Nếu vẫn chưa có danh sách mà có seed VideoId: thử fetchPipedMix
+      if (effectiveVideoId) {
+        const pipedMix = await fetchPipedMix(effectiveVideoId);
+        if (pipedMix && pipedMix.entries.length > 1) {
+          playlistCache.set(cacheKey, pipedMix);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(pipedMix));
+          return;
+        }
       }
 
       // 3. Fallback sang yt-dlp

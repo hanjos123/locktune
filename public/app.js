@@ -1026,6 +1026,26 @@ async function loadPlaylist(listId, videoId = null) {
       return;
     }
 
+    // Nếu chỉ có 1 bài hát, tự động bổ sung danh sách gợi ý liên quan từ Invidious
+    if (data.entries.length === 1 && videoId) {
+      try {
+        const invRes = await fetch(`https://yt.chocolatemoo53.com/api/v1/videos/${videoId}`, { signal: AbortSignal.timeout(3000) });
+        if (invRes.ok) {
+          const invData = await invRes.json();
+          if (Array.isArray(invData.recommendedVideos) && invData.recommendedVideos.length > 0) {
+            const moreTracks = invData.recommendedVideos.map(r => ({
+              id: r.videoId,
+              title: r.title,
+              artist: r.author || 'YouTube',
+              duration: r.lengthSeconds || 0,
+              thumbnail: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`
+            }));
+            data.entries.push(...moreTracks);
+          }
+        }
+      } catch (_) {}
+    }
+
     currentPlaylistId = listId;
     const currentTrackId = playlistTracks[currentIndex]?.id;
     playlistTracks = data.entries;
