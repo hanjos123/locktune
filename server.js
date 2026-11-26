@@ -30,22 +30,49 @@ const MIME_TYPES = {
   '.ico': 'image/x-icon',
 };
 
-function runYtDlp(args, options, callback) {
+function findYtDlp() {
   const localBin = path.join(__dirname, 'yt-dlp');
-  if (fs.existsSync(localBin)) {
-    return execFile(localBin, args, options, callback);
+  if (fs.existsSync(localBin)) return localBin;
+  if (fs.existsSync('/usr/local/bin/yt-dlp')) return '/usr/local/bin/yt-dlp';
+  if (fs.existsSync('/usr/bin/yt-dlp')) return '/usr/bin/yt-dlp';
+  return null;
+}
+
+function getCookiesArgs() {
+  const possiblePaths = [
+    process.env.COOKIES_PATH,
+    '/etc/secrets/cookies.txt',
+    path.join(__dirname, 'cookies.txt'),
+    path.join(process.cwd(), 'cookies.txt')
+  ];
+  for (const p of possiblePaths) {
+    if (p && fs.existsSync(p)) {
+      return ['--cookies', p];
+    }
+  }
+  return [];
+}
+
+function runYtDlp(args, options, callback) {
+  const cookieArgs = getCookiesArgs();
+  const allArgs = [...cookieArgs, ...args];
+  const bin = findYtDlp();
+  if (bin) {
+    return execFile(bin, allArgs, options, callback);
   }
   const cmd = process.platform === 'win32' ? 'python' : 'python3';
-  return execFile(cmd, ['-m', 'yt_dlp', ...args], options, callback);
+  return execFile(cmd, ['-m', 'yt_dlp', ...allArgs], options, callback);
 }
 
 function spawnYtDlp(args, options) {
-  const localBin = path.join(__dirname, 'yt-dlp');
-  if (fs.existsSync(localBin)) {
-    return spawn(localBin, args, options);
+  const cookieArgs = getCookiesArgs();
+  const allArgs = [...cookieArgs, ...args];
+  const bin = findYtDlp();
+  if (bin) {
+    return spawn(bin, allArgs, options);
   }
   const cmd = process.platform === 'win32' ? 'python' : 'python3';
-  return spawn(cmd, ['-m', 'yt_dlp', ...args], options);
+  return spawn(cmd, ['-m', 'yt_dlp', ...allArgs], options);
 }
 
 function getStreamUrl(videoId, callback) {
