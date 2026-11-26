@@ -934,6 +934,21 @@ if (!process.env.VERCEL) {
     });
     console.log(`======================================================\n`);
   });
+
+  process.on('SIGTERM', () => {
+    console.log('Received SIGTERM, closing server gracefully...');
+    server.close(() => {
+      console.log('Server stopped.');
+      process.exit(0);
+    });
+  });
+
+  process.on('SIGINT', () => {
+    console.log('Received SIGINT, closing server gracefully...');
+    server.close(() => {
+      process.exit(0);
+    });
+  });
 }
 
 module.exports = server;
