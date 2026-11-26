@@ -688,15 +688,19 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  const ips = getLocalIpAddresses();
-  console.log(`\n======================================================`);
-  console.log(`  🎵 LockTune Web - Trình phát nhạc YouTube Playlist  `);
-  console.log(`  ⚡ Hỗ trợ: Stream Audio Trực Tiếp Zero-Disk (yt-dlp) `);
-  console.log(`======================================================`);
-  console.log(`> Máy tính (Local):      http://localhost:${PORT}`);
-  ips.forEach(ip => {
-    console.log(`> iPhone / Điện thoại:  http://${ip}:${PORT}`);
+if (!process.env.VERCEL) {
+  server.listen(PORT, '0.0.0.0', () => {
+    const ips = getLocalIpAddresses();
+    console.log(`\n======================================================`);
+    console.log(`  🎵 LockTune Web - Trình phát nhạc YouTube Playlist  `);
+    console.log(`  ⚡ Hỗ trợ: Stream Audio Trực Tiếp Zero-Disk (yt-dlp) `);
+    console.log(`======================================================`);
+    console.log(`> Máy tính (Local):      http://localhost:${PORT}`);
+    ips.forEach(ip => {
+      console.log(`> iPhone / Điện thoại:  http://${ip}:${PORT}`);
+    });
+    console.log(`======================================================\n`);
   });
-  console.log(`======================================================\n`);
-});
+}
+
+module.exports = server;
