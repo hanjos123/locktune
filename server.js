@@ -540,10 +540,11 @@ const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const pathname = url.pathname;
 
-  const isPlaylist = pathname === '/api/playlist' || pathname.endsWith('/playlist') || url.searchParams.has('list');
-  const isStream = pathname === '/api/stream' || pathname.endsWith('/stream') || (url.searchParams.has('v') && !url.searchParams.has('title') && !url.searchParams.has('list'));
+  const isApi = pathname.startsWith('/api/') || pathname.startsWith('/api');
+  const isPlaylist = pathname === '/api/playlist' || pathname.endsWith('/playlist') || (isApi && url.searchParams.has('list'));
+  const isStream = pathname === '/api/stream' || pathname.endsWith('/stream') || (isApi && url.searchParams.has('v') && !url.searchParams.has('title') && !url.searchParams.has('list'));
   const isThumb = pathname === '/api/thumb' || pathname.endsWith('/thumb');
-  const isLyrics = pathname === '/api/lyrics' || pathname.endsWith('/lyrics') || (url.searchParams.has('title') && !url.searchParams.has('list'));
+  const isLyrics = pathname === '/api/lyrics' || pathname.endsWith('/lyrics') || (isApi && url.searchParams.has('title') && !url.searchParams.has('list'));
   const isZing = pathname === '/api/zing-lyrics' || pathname.endsWith('/zing-lyrics');
   const isHealth = pathname === '/api/health' || pathname.endsWith('/health');
   const isOembed = pathname === '/api/oembed' || pathname.endsWith('/oembed');
