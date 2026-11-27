@@ -133,11 +133,12 @@ function getStreamUrl(videoId, callback) {
   }
 
   let finished = false;
-  const finish = (err, url) => {
+  const finish = (err, url, source) => {
     if (finished) return;
     if (url) {
       finished = true;
       streamUrlCache.set(videoId, { url, time: Date.now() });
+      console.log(`[STREAM] Đã lấy stream URL thành công từ [${source || 'unknown'}]: ${videoId}`);
       return callback(null, url);
     }
     if (err) {
@@ -146,22 +147,7 @@ function getStreamUrl(videoId, callback) {
     }
   };
 
-  // 1. FAST PATH: Fetch Piped & Invidious in parallel (300ms response!)
-  fetchPipedAudioStream(videoId).then(pUrl => {
-    if (pUrl) {
-      console.log(`[FAST STREAM] Piped API trả về stream URL trong 300ms: ${videoId}`);
-      finish(null, pUrl);
-    } else {
-      fetchInvidiousAudioStream(videoId).then(iUrl => {
-        if (iUrl) {
-          console.log(`[FAST STREAM] Invidious API trả về stream URL: ${videoId}`);
-          finish(null, iUrl);
-        }
-      }).catch(() => {});
-    }
-  }).catch(() => {});
-
-  // 2. yt-dlp local binary in parallel
+  // 1. ƯU TIÊN SỐ 1: yt-dlp binary (độ tin cậy và chất lượng cao nhất)
   const pyArgs = [
     '-f', 'ba[ext=m4a]/ba/b',
     '-g',
@@ -169,7 +155,7 @@ function getStreamUrl(videoId, callback) {
     '--no-warnings',
     '--force-ipv4',
     '--no-check-certificates',
-    '--extractor-args', 'youtube:player_client=android',
+    '--extractor-args', 'youtube:player_client=android,web',
     `https://www.youtube.com/watch?v=${videoId}`
   ];
 
@@ -177,16 +163,34 @@ function getStreamUrl(videoId, callback) {
     if (!err && stdout) {
       const directUrl = stdout.trim().split('\n').find(l => l.startsWith('http'));
       if (directUrl) {
-        finish(null, directUrl);
-        return;
+        return finish(null, directUrl, 'yt-dlp');
       }
     }
-    setTimeout(() => {
-      if (!finished) {
-        finish(new Error('All stream extraction methods failed'));
-      }
-    }, 2000);
+    console.log(`[STREAM] yt-dlp không phản hồi kịp hoặc lỗi (${err ? err.message : 'no url'}), kích hoạt fallback Piped/Invidious cho ${videoId}`);
+    // Fallback sang Piped / Invidious
+    fetchPipedAudioStream(videoId).then(pUrl => {
+      if (pUrl) return finish(null, pUrl, 'Piped API');
+      fetchInvidiousAudioStream(videoId).then(iUrl => {
+        if (iUrl) return finish(null, iUrl, 'Invidious API');
+        if (!finished) finish(new Error('All stream engines failed'));
+      }).catch(e => { if (!finished) finish(e); });
+    }).catch(() => {
+      fetchInvidiousAudioStream(videoId).then(iUrl => {
+        if (iUrl) return finish(null, iUrl, 'Invidious API');
+        if (!finished) finish(new Error('All stream engines failed'));
+      }).catch(e => { if (!finished) finish(e); });
+    });
   });
+
+  // Watchdog an toàn: Sau 3.5s nếu yt-dlp chưa hoàn tất, kích hoạt song song Piped/Invidious để tránh đứng nhạc
+  setTimeout(() => {
+    if (!finished) {
+      console.log(`[STREAM] yt-dlp đang tải > 3.5s, thử Piped/Invidious song song cho ${videoId}`);
+      fetchPipedAudioStream(videoId).then(pUrl => {
+        if (pUrl) finish(null, pUrl, 'Piped API (Fast Fallback)');
+      }).catch(() => {});
+    }
+  }, 3500);
 }
 
 function fallbackStreamSpawn(videoId, req, res) {
@@ -879,7 +883,55 @@ const server = http.createServer((req, res) => {
     const effectiveVideoId = videoId || (listId.startsWith('RD') && listId.length >= 13 ? listId.slice(2) : '');
 
     (async () => {
-      // 1. YouTube Mix (RD...): Quét trực tiếp bằng InnerTube API
+      // 1. Với Playlist thông thường (PL...): ƯU TIÊN SỐ 1 LÀ YT-DLP
+      if (!listId.startsWith('RD')) {
+        const playlistUrl = `https://www.youtube.com/playlist?list=${listId}`;
+        console.log(`[PLAYLIST] Ưu tiên số 1: Quét danh sách bằng yt-dlp: ${playlistUrl}`);
+        const ytResult = await new Promise(resolve => {
+          const pyArgs = [
+            '--flat-playlist',
+            '--yes-playlist',
+            '-J',
+            '--no-warnings',
+            '--force-ipv4',
+            '--no-check-certificates',
+            '--extractor-args', 'youtube:player_client=android,web',
+            playlistUrl
+          ];
+          runYtDlp(pyArgs, { maxBuffer: 15 * 1024 * 1024, timeout: 20000 }, (err, stdout) => {
+            if (!err && stdout) {
+              try {
+                const data = JSON.parse(stdout);
+                const entries = (data.entries || []).map((e, idx) => ({
+                  id: e.id,
+                  title: e.title || `Track ${idx + 1}`,
+                  artist: e.uploader || e.channel || 'YouTube',
+                  duration: e.duration || 0,
+                  thumbnail: `https://i.ytimg.com/vi/${e.id}/hqdefault.jpg`
+                })).filter(e => e.id);
+                if (entries.length > 0) {
+                  return resolve({
+                    title: data.title || 'YouTube Playlist',
+                    entries
+                  });
+                }
+              } catch (_) {}
+            }
+            resolve(null);
+          });
+        });
+
+        if (ytResult && ytResult.entries.length > 0) {
+          console.log(`[PLAYLIST] yt-dlp thành công! Tìm thấy ${ytResult.entries.length} bài hát.`);
+          playlistCache.set(cacheKey, ytResult);
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify(ytResult));
+          return;
+        }
+        console.log(`[PLAYLIST] yt-dlp không đọc được playlist (có thể do private hoặc 403), thử tiếp các API Engine...`);
+      }
+
+      // 2. YouTube Mix (RD...): Quét trực tiếp bằng InnerTube API
       if (listId.startsWith('RD')) {
         console.log(`[MIX] Quét Mix qua InnerTube: ${listId} (seed: ${effectiveVideoId})`);
         const mixData = await fetchInnerTubeMix(listId, effectiveVideoId);
@@ -891,7 +943,7 @@ const server = http.createServer((req, res) => {
           return;
         }
 
-        // 2. Thử Piped Mix
+        // Thử Piped Mix
         if (effectiveVideoId) {
           console.log(`[MIX] Fallback sang Piped Mix cho seed: ${effectiveVideoId}`);
           const pipedMix = await fetchPipedMix(effectiveVideoId);
