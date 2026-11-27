@@ -249,22 +249,17 @@ function bindAudioEvents(audioEl) {
     syncLyrics(current);
     updateMediaSessionPosition();
     saveCurrentPlaybackState();
-
-    // Tự động kích hoạt hiệu ứng Crossfade khi bài hát gần kết thúc
-    if (crossfadeDuration > 0 && !isCrossfading && isPlaying && total > 15) {
-      const remaining = total - current;
-      if (remaining <= crossfadeDuration && remaining > 0.25) {
-        triggerNaturalCrossfade();
-      }
-    }
   });
 
   audioEl.addEventListener('ended', () => {
+    console.log('[AUDIO ENDED] Bài hát kết thúc, tự động chuyển sang bài tiếp theo...');
     if (audioEl !== currentAudio) return;
-    if (isCrossfading) return; // Đã được xử lý bởi Crossfade engine
 
     if (repeatMode === 'ONE') {
       audioEl.currentTime = 0;
+      currentTimeEl.textContent = '00:00';
+      progressFill.style.width = '0%';
+      progressThumb.style.left = '0%';
       audioEl.play().catch(e => console.warn('Repeat play error:', e));
     } else {
       playNextTrack();
@@ -502,54 +497,60 @@ function playDirectTrack(index, startTime = 0) {
   const streamUrl = `/api/stream?v=${track.id}`;
   const userVol = (parseInt(volumeSlider?.value, 10) || 80) / 100;
 
-  // Nếu đang nghe nhạc và chuyển bài thủ công (Next/Prev/Click hàng đợi), chuyển bằng hiệu ứng fade mượt mà
-  const shouldSmoothTransition = isPlaying && currentAudio.currentTime > 0.5 && crossfadeDuration > 0 && startTime === 0;
-
-  if (shouldSmoothTransition) {
-    fadeTransitionTrack(streamUrl, track, userVol);
+  // ĐƯA VỀ 00:00 NGAY LẬP TỨC TRÊN GIAO DIỆN KHI ĐỔI BÀI
+  currentTimeEl.textContent = '00:00';
+  progressFill.style.width = '0%';
+  progressThumb.style.left = '0%';
+  if (track.duration && track.duration > 0) {
+    totalDurationEl.textContent = formatTime(track.duration);
   } else {
-    if (currentAudio.src !== window.location.origin + streamUrl) {
-      currentAudio.src = streamUrl;
-    }
-    if (startTime > 0) {
-      currentAudio.currentTime = startTime;
-    }
-    currentAudio.volume = userVol;
+    totalDurationEl.textContent = '00:00';
+  }
 
-    // 3s Watchdog: nếu stream server chưa phát trong 3s, tự đổi sang link Piped trực tiếp trên client
-    const targetTrackId = track.id;
-    const watchdog = setTimeout(async () => {
-      if (currentAudio.readyState < 2 && currentAudio.src.includes('/api/stream') && currentIndex === index) {
-        console.warn('[WATCHDOG] Luồng phát server chậm (>3s), tự kích hoạt luồng Piped trực tiếp...');
-        const directCdnUrl = await getDirectAudioStream(targetTrackId);
-        if (directCdnUrl && currentIndex === index) {
-          currentAudio.src = directCdnUrl;
-          if (startTime > 0) currentAudio.currentTime = startTime;
-          currentAudio.volume = userVol;
-          currentAudio.play().catch(e => console.warn('Watchdog direct play error:', e));
-        }
-      }
-    }, 3000);
+  // Dừng bài cũ và gán src mới trên cùng 1 audio element để giữ MediaSession lock screen liên tục
+  try {
+    currentAudio.pause();
+  } catch (_) {}
+  try {
+    currentAudio.currentTime = startTime;
+  } catch (_) {}
 
-    const onAudioStarted = () => {
-      clearTimeout(watchdog);
-      currentAudio.removeEventListener('playing', onAudioStarted);
-      currentAudio.removeEventListener('timeupdate', onAudioStarted);
-    };
-    currentAudio.addEventListener('playing', onAudioStarted, { once: true });
-    currentAudio.addEventListener('timeupdate', onAudioStarted, { once: true });
+  currentAudio.src = streamUrl;
+  currentAudio.volume = userVol;
 
-    currentAudio.play().catch(async (err) => {
-      console.log('Audio stream failed or prevented, checking Piped fallback:', err);
-      const directCdnUrl = await getDirectAudioStream(track.id);
-      if (directCdnUrl && currentAudio.src !== directCdnUrl) {
+  // 3s Watchdog: nếu stream server chưa phát trong 3s, tự đổi sang link Piped trực tiếp trên client
+  const targetTrackId = track.id;
+  const watchdog = setTimeout(async () => {
+    if (currentAudio.readyState < 2 && currentAudio.src.includes('/api/stream') && currentIndex === index) {
+      console.warn('[WATCHDOG] Luồng phát server chậm (>3s), tự kích hoạt luồng Piped trực tiếp...');
+      const directCdnUrl = await getDirectAudioStream(targetTrackId);
+      if (directCdnUrl && currentIndex === index) {
         currentAudio.src = directCdnUrl;
         if (startTime > 0) currentAudio.currentTime = startTime;
         currentAudio.volume = userVol;
-        currentAudio.play().catch(e => console.warn('Piped direct play:', e));
+        currentAudio.play().catch(e => console.warn('Watchdog direct play error:', e));
       }
-    });
-  }
+    }
+  }, 3000);
+
+  const onAudioStarted = () => {
+    clearTimeout(watchdog);
+    currentAudio.removeEventListener('playing', onAudioStarted);
+    currentAudio.removeEventListener('timeupdate', onAudioStarted);
+  };
+  currentAudio.addEventListener('playing', onAudioStarted, { once: true });
+  currentAudio.addEventListener('timeupdate', onAudioStarted, { once: true });
+
+  currentAudio.play().catch(async (err) => {
+    console.log('Audio stream failed or prevented, checking Piped fallback:', err);
+    const directCdnUrl = await getDirectAudioStream(track.id);
+    if (directCdnUrl && currentAudio.src !== directCdnUrl) {
+      currentAudio.src = directCdnUrl;
+      if (startTime > 0) currentAudio.currentTime = startTime;
+      currentAudio.volume = userVol;
+      currentAudio.play().catch(e => console.warn('Piped direct play:', e));
+    }
+  });
 
   updateTrackUI(track);
   setupMediaSession(track);
@@ -1435,19 +1436,10 @@ function playNextTrack() {
   if (isShuffle) {
     nextIdx = Math.floor(Math.random() * playlistTracks.length);
   } else if (nextIdx >= playlistTracks.length) {
-    if (repeatMode === 'ALL') {
-      nextIdx = 0;
-    } else {
-      return; // End of playlist
-    }
+    nextIdx = 0; // Tự động quay về bài đầu tiên khi hết playlist để nhạc tiếp tục phát liên tục
   }
 
-  if (playbackEngine === 'direct') {
-    playDirectTrack(nextIdx);
-  } else {
-    currentIndex = nextIdx;
-    playIFrameTrack(playlistTracks[nextIdx].id);
-  }
+  playDirectTrack(nextIdx);
 }
 
 function playPrevTrack() {
@@ -1457,12 +1449,7 @@ function playPrevTrack() {
     prevIdx = playlistTracks.length - 1;
   }
 
-  if (playbackEngine === 'direct') {
-    playDirectTrack(prevIdx);
-  } else {
-    currentIndex = prevIdx;
-    playIFrameTrack(playlistTracks[prevIdx].id);
-  }
+  playDirectTrack(prevIdx);
 }
 
 // ==========================================
